@@ -425,9 +425,14 @@ function smsCanvasPDF(canvas){
  offsets[4]=length;add('4 0 obj\n<< /Type /XObject /Subtype /Image /Width '+canvas.width+' /Height '+canvas.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n');add(jpeg);add('\nendstream\nendobj\n');
  const content='q 595.28 0 0 841.89 0 0 cm /Im0 Do Q\n';obj(5,'<< /Length '+enc.encode(content).length+' >>\nstream\n'+content+'endstream');const xref=length;add('xref\n0 6\n0000000000 65535 f \n');for(let i=1;i<=5;i++)add(String(offsets[i]).padStart(10,'0')+' 00000 n \n');add('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');return new Blob(parts,{type:'application/pdf'});
 }
-function smsMobileReceiptSave(blob,r){
- const filename='SMS-USCE-'+r.receipt_number+'.pdf';
- const url=URL.createObjectURL(blob);const file=typeof File==='function'?new File([blob],filename,{type:'application/pdf'}):null;
+function smsReceiptFilename(r){
+ const id=String(r.receipt_number||'receipt').replace(/[^A-Za-z0-9_-]/g,'-');
+ return 'SMS-USCE-Receipt-'+id+'.pdf';
+}
+async function smsMobileReceiptSave(blob,r){
+ const filename=smsReceiptFilename(r);
+ if(await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF. Please retry.');
+ const file=typeof File==='function'?new File([blob],filename,{type:'application/pdf'}):null;const url=URL.createObjectURL(file||blob);const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#13284c99;display:flex;align-items:center;justify-content:center;padding:20px;';
  const panel=document.createElement('section');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.style.cssText='box-sizing:border-box;width:100%;max-width:420px;background:white;color:#13284c;border-radius:16px;padding:24px;box-shadow:0 12px 40px #0004;';overlay.append(panel);
  const title=receiptNode('h2','Your PDF receipt is ready');panel.append(title);
@@ -437,15 +442,15 @@ function smsMobileReceiptSave(blob,r){
  const preview=receiptNode('a','Open PDF');preview.href=url;preview.target='_blank';preview.rel='noopener';preview.style.cssText='display:block;text-align:center;padding:10px;color:#13284c;';
  const close=receiptNode('button','Close');close.type='button';close.style.cssText='display:block;width:100%;margin-top:12px;padding:10px;';close.onclick=()=>{overlay.remove();setTimeout(()=>URL.revokeObjectURL(url),600000);};
  let canShare=false;try{canShare=!!(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}));}catch(e){}
- if(canShare){panel.append(save);save.onclick=()=>{try{navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')hint.textContent='Use Download PDF or Open PDF, then save the document from your browser.';});}catch(e){hint.textContent='Use Download PDF or Open PDF below.';}};}
- panel.append(link,preview,close);document.body.append(overlay);(canShare?save:link).focus();
+ if(canShare){panel.append(save);save.onclick=()=>{try{navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError'){hint.textContent='Sharing failed. Try Download PDF and keep the .pdf extension.';if(!link.isConnected)panel.insertBefore(link,close);}});}catch(e){hint.textContent='Try Download PDF below.';if(!link.isConnected)panel.insertBefore(link,close);}};}
+ if(ios&&canShare){hint.textContent='Tap Save PDF, then Save to Files. Keep the filename ending in .pdf.';panel.append(receiptNode('p',filename));panel.append(close);}else{panel.append(link,preview,close);}document.body.append(overlay);(canShare?save:link).focus();
 }
 async function receiptView(r,download=false){
  const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
- if(download&&mobile){try{smsMobileReceiptSave(await smsReceiptPDF(r),r);}catch(e){alert(e.message);}return;}
+ if(download&&mobile){try{await smsMobileReceiptSave(await smsReceiptPDF(r),r);}catch(e){alert(e.message);}return;}
  const w=download?null:window.open('','_blank');if(!download&&!w){alert('Allow pop-ups to view the PDF receipt.');return;}
  if(w){w.opener=null;w.document.body.textContent='Preparing official PDF receipt…';}
- try{const blob=await smsReceiptPDF(r),url=URL.createObjectURL(blob);if(download){const a=document.createElement('a');a.href=url;a.download='SMS-USCE-'+r.receipt_number+'.pdf';document.body.append(a);a.click();a.remove();}else{w.location.replace(url);}setTimeout(()=>URL.revokeObjectURL(url),600000);}catch(e){if(w)w.close();alert(e.message);}
+ try{const blob=await smsReceiptPDF(r),url=URL.createObjectURL(blob);if(download){const a=document.createElement('a');a.href=url;a.download=smsReceiptFilename(r);document.body.append(a);a.click();a.remove();}else{w.location.replace(url);}setTimeout(()=>URL.revokeObjectURL(url),600000);}catch(e){if(w)w.close();alert(e.message);}
 }
 async function receiptList(student,host){host.replaceChildren(receiptNode('p','Loading official receipts…'));const {data,error}=await client.rpc('sms_list_receipts',{target_student:student});host.replaceChildren();if(error){host.append(receiptNode('p','Receipts unavailable: '+error.message));return;}const labels={registration:'Registration fee',visa_application:'Visa application fee',visa_appointment:'Visa appointment fee',elective_placement:'Elective placement payment'};for(const r of data||[]){const box=receiptNode('details');box.className='sms-line';const summary=receiptNode('summary');summary.append(receiptNode('strong','Official payment receipt issued'),receiptNode('span',' ›'));box.append(summary);const actions=receiptNode('div');actions.className='sms-compact-actions';for(const [label,mode] of [['View receipt',false],['Download PDF',true]]){const b=receiptNode('button',label);b.type='button';b.className='secondary';b.onclick=()=>receiptView(r,mode);actions.append(b);}box.append(actions);host.append(box);}if(!data?.length)host.append(receiptNode('p','No official receipts issued yet.'));const issue=host.parentElement.querySelector('button');if(issue&&data?.some(r=>r.category==='registration'))issue.hidden=true;}
 </script><script>
