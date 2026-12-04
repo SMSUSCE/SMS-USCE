@@ -685,33 +685,29 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 #dashboard .a60-admin .a60-workspace-body .a60-access-toggle[data-action=disable]{background:#fff!important;color:var(--section-ink)!important}
 .a60-access-feedback:empty{display:none}
 .a60-preview-note{font-weight:600;color:#5a4773}
-.a60-student-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
-.a60-student-shortcuts[hidden],.a60-student-shortcuts button[hidden],.sms-section-open .a60-student-shortcuts{display:none!important}
-#dashboard .a60-student-shortcuts button{color:#293b58!important;background:#edf3f8!important;border:1px solid #cad9e9!important;border-radius:10px!important;padding:8px 12px!important}
-#dashboard .a60-student-shortcuts button:hover{background:#dceaf6!important}
 @media(max-width:680px){.a60-access-grid,.a60-access-payments{grid-template-columns:1fr}}
 .a60-compliance-context{max-width:68ch;line-height:1.5;color:#384f67}
 
-/* The student menu and home shortcuts share the same section colors. */
-#dashboard #sms-side-menu button,#dashboard .a60-student-shortcuts button{
+/* Student menu section colors. */
+#dashboard #sms-side-menu button{
  --menu-tone:#edf2fa;--menu-active:#dde7f6;--menu-ink:#243c61;--menu-edge:#5779a7;
 }
-#dashboard :is(#sms-side-menu,.a60-student-shortcuts) :is([data-sms-go="milestones"],[data-sms-go="a60-interview"],[data-section="interview"]){
+#dashboard #sms-side-menu :is([data-sms-go="milestones"],[data-sms-go="a60-interview"],[data-section="interview"]){
  --menu-tone:#f3eafa;--menu-active:#eaddf5;--menu-ink:#572d71;--menu-edge:#9365ad;
 }
-#dashboard :is(#sms-side-menu,.a60-student-shortcuts) :is([data-sms-go="information"],[data-sms-go="a60-electives"],[data-section="electives"]){
+#dashboard #sms-side-menu :is([data-sms-go="information"],[data-sms-go="a60-electives"],[data-section="electives"]){
  --menu-tone:#fff1d9;--menu-active:#f9e4b8;--menu-ink:#66420f;--menu-edge:#b17927;
 }
-#dashboard :is(#sms-side-menu,.a60-student-shortcuts) :is([data-sms-go="concerns"],[data-sms-go="a60-compliance"],[data-section="compliance"]){
+#dashboard #sms-side-menu :is([data-sms-go="concerns"],[data-sms-go="a60-compliance"],[data-section="compliance"]){
  --menu-tone:#faeaef;--menu-active:#f2dbe5;--menu-ink:#692e4b;--menu-edge:#a85879;
 }
 #dashboard #sms-side-menu :is([data-sms-go="general"],#sms-change-password-link){
  --menu-tone:#e5f3f4;--menu-active:#d4eaed;--menu-ink:#24525b;--menu-edge:#518b95;
 }
-#dashboard :is(#sms-side-menu,.a60-student-shortcuts) :is([data-sms-go="payments"],[data-sms-go="a60-documentation"],[data-section="documentation"]){
+#dashboard #sms-side-menu :is([data-sms-go="payments"],[data-sms-go="a60-documentation"],[data-section="documentation"]){
  --menu-tone:#e4f3ec;--menu-active:#d0eadd;--menu-ink:#21533f;--menu-edge:#48896e;
 }
-#dashboard :is(#sms-side-menu,.a60-student-shortcuts) :is([data-sms-go="a60-vaccinations"],[data-section="vaccinations"]){
+#dashboard #sms-side-menu :is([data-sms-go="a60-vaccinations"],[data-section="vaccinations"]){
  --menu-tone:#eff4df;--menu-active:#e3ecc9;--menu-ink:#435523;--menu-edge:#789847;
 }
 #dashboard #sms-side-menu #sms-side-logout{
@@ -730,21 +726,21 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  box-shadow:0 14px 36px #18324d30!important
 }
 #dashboard #sms-side-menu.is-open{gap:5px}
-#dashboard #sms-side-menu button,#dashboard .a60-student-shortcuts button{
+#dashboard #sms-side-menu button{
  background:var(--menu-tone)!important;color:var(--menu-ink)!important;
  border:1px solid transparent!important;border-inline-start:4px solid var(--menu-edge)!important;
  border-radius:9px!important;min-height:43px;line-height:1.25;font-size:12px;font-weight:750!important;
  letter-spacing:.045em;text-align:start;overflow-wrap:anywhere
 }
 #dashboard #sms-side-menu button{padding:10px 11px}
-#dashboard #sms-side-menu button:hover,#dashboard .a60-student-shortcuts button:hover{
+#dashboard #sms-side-menu button:hover{
  background:var(--menu-active)!important;border-color:var(--menu-edge)!important
 }
 #dashboard #sms-side-menu button.active{
  background:var(--menu-active)!important;color:var(--menu-ink)!important;border-color:var(--menu-edge)!important;
  box-shadow:inset 0 0 0 1px var(--menu-edge)!important
 }
-#dashboard :is(#sms-side-menu button,#sms-menu-button,.a60-student-shortcuts button):focus-visible{
+#dashboard :is(#sms-side-menu button,#sms-menu-button):focus-visible{
  outline:2px solid #22486b;outline-offset:2px
 }
 #dashboard #sms-side-menu :is(.sms-orange-count,.a60-new){flex:none}
@@ -778,6 +774,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 .a60-interview-help{padding:10px 12px;border-radius:8px;color:#643b4d;background:#faedf1}
 #submitpayment[hidden]{display:none!important}
 .sms-payment-confirmation{padding:9px 12px;color:#185341;background:#e4f5eb;border:1px solid #a8d3bc;border-radius:8px}
+.a60-access-fee { display: block; font-size: .875rem; font-weight: 800; margin-top: 3px; }
 </style><script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script><script>(() => {
  const A = window.smsAgenda = {};
  A.labels = {form:'USCE 160 Form', photo:'Passport Photograph', letter:'Letter of Intention', electives:'Electives',
@@ -1115,9 +1112,19 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    badge();
    if(render&&tab)await draw();
    else if(changed)refreshList?.();
+   await cleanResetFiles();
   }catch(error){
    root.querySelector('.a60-feedback').textContent=error.message;
   }finally{busy=false;}
+ }
+ async function cleanResetFiles(){
+  if(!client.storage||dashboard.classList.contains('hidden'))return;
+  const {data:paths,error}=await client.rpc('sms_a60_pending_file_cleanup');
+  if(error?.code==='PGRST202'||error?.code==='42883')return;
+  if(error)throw Error(error.message);
+  if(!paths?.length)return;
+  const {error:removeError}=await client.storage.from(A.bucket).remove(paths);
+  if(removeError)throw Error('Some cleared attachments could not be removed yet. '+removeError.message);
  }
  function badge(){
   const count=legacyPending??window.smsLegacyPaymentPending??(window.paymentReviews||[]).filter(x=>['submitted','under_review'].includes(x.review_status||'submitted')).length;
@@ -1256,7 +1263,8 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     const tile=A.el('article',null,tiles);
     tile.className='a60-access-card';
     tile.dataset.section=tone[k];
-    A.el('h5',label,tile);
+    const title=A.el('h5',label,tile);
+    if(k==='hipaa'||k==='malpractice')A.el('span',k==='hipaa'?'US$50':'US$250',title).className='a60-access-fee';
     const state=A.el('span',null,tile);
     state.className='a60-access-state';
     const button=A.el('button',null,tile);
@@ -1264,14 +1272,17 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     button.onclick=async()=>{
      if(controls.some(row=>row.busy))return;
      const action=controls.find(row=>row.key===k);
-     action.busy=true;
      const enabled=!data.permissions[k];
+     if(!enabled&&!confirm('Disable '+label+' for this student and permanently clear its portal history?'))return;
+     action.busy=true;
      status.textContent=(enabled?'Enabling ':'Disabling ')+label+'…';
      paint();
      try{
-      data=await A.rpc('set_permission',{s:id,k,enabled});
+      data=enabled?await A.rpc('set_permission',{s:id,k,enabled:true}):
+        await A.rpc('disable_and_reset',{s:id,k});
       if(Boolean(data.permissions[k])!==enabled)throw Error('The saved permission could not be confirmed. Select the student again.');
-      status.textContent=label+(enabled?' enabled.':' disabled.');
+      status.textContent=label+(enabled?' enabled.':' disabled and history cleared.');
+      if(!enabled)await sync(false);
      }catch(error){status.textContent=error.message;}
      finally{action.busy=false;paint();}
     };
@@ -1482,10 +1493,17 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
       if(!available.length||available.some(time=>!(time>new Date())))throw Error('Enter at least one future date and time. Remove any past times.');
       const meetingLink=link.value.trim();
       if(meetingLink&&(!/^https:\/\/[^\s]+$/.test(meetingLink)||!link.validity.valid))throw Error('Use an HTTPS meeting link or leave it blank.');
-      await A.change(r.student,r.kind,'offer_session',{
-       session:String(number),options:available.map(time=>time.toISOString()),link:meetingLink
-      });
-      feedback.textContent='Published to Book Interview Sessions.';
+      try{
+       await A.change(r.student,r.kind,'offer_session',{
+        session:String(number),options:available.map(time=>time.toISOString()),link:meetingLink||null
+       });
+      }catch(error){
+       if(error.message==='Enter one to twelve available times and an HTTPS meeting link'){
+        throw Error('Supabase is using the old interview rules. Run SMS-USCE-Interview-Scheduling-Update.sql in your Supabase project, then publish again.');
+       }
+       throw error;
+      }
+      feedback.textContent='Published to the student’s Book Interview Sessions menu.';
       await sync(true);
      });
      const feedback=A.feedback(card);
@@ -1515,7 +1533,10 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   }
   if(tab==='electives')A.button(body,'+ Upload Document',()=>electives());
   if(tab==='vaccinations')A.button(body,'Request additional vaccines',vaccineExtras);
-  if(tab==='interview')A.el('p','Open a student’s request to review payment, publish available times, or see the student’s selections.',body);
+  if(tab==='interview'){
+   A.el('p','Open a student’s request to publish available times or see what the student selected.',body);
+   A.button(body,'Refresh student selections',()=>sync(false));
+  }
   const controls=A.el('div',null,body);controls.className='a60-controls';
   let type;
   const categoryButtons=[];
