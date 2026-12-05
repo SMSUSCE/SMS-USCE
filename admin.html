@@ -351,7 +351,7 @@ function smsRenderSentNotices(){
  smsHistoryPage=Math.min(Math.max(0,smsHistoryPage),pages-1);
  const shown=filtered.slice(smsHistoryPage*perPage,(smsHistoryPage+1)*perPage);
  const hiddenMode=$('sms-show-archived').checked;
- $('sms-history-list').innerHTML=shown.length?shown.map(n=>'<div class="sms-announcement-item"><details><summary><strong>'+esc(n.title)+'</strong><small>'+esc(new Date(n.created_at).toLocaleString())+' · '+esc(n.student_id?(records.find(x=>x.id===n.student_id)?.full_name||'Individual student'):'Everybody')+'</small></summary><p>'+esc(n.body).replace(/\r\n|\r|\n/g,'<br>')+'</p></details><button type="button" class="secondary sms-hide-single" data-history-id="'+esc(String(n.id))+'">'+(hiddenMode?'Restore':'Hide')+'</button></div>').join(''):'No '+(hiddenMode?'hidden':'visible')+' announcements for this selection.';
+ $('sms-history-list').innerHTML=shown.length?shown.map(n=>'<div class="sms-announcement-item"><details><summary><strong>'+esc(n.title)+'</strong><small>'+esc(new Date(n.created_at).toLocaleString())+' · '+esc(n.student_id?(records.find(x=>x.id===n.student_id)?.full_name||'Individual student'):'Everybody')+'</small></summary><p>'+esc(n.body).replace(/\r\n|\r|\n/g,'<br>')+'</p></details><button type="button" class="secondary sms-hide-single" data-history-id="'+esc(String(n.id))+'">'+(hiddenMode?'Restore':'Hide')+'</button>'+smsNoticeManageButtons(n)+'</div>').join(''):'No '+(hiddenMode?'hidden':'visible')+' announcements for this selection.';
  $('sms-history-count').textContent=filtered.length+' '+(hiddenMode?'hidden':'visible')+' announcements · Showing up to 8 per page';
  $('sms-history-page').textContent='Page '+(smsHistoryPage+1)+' of '+pages;
  $('sms-history-prev').disabled=smsHistoryPage===0;
@@ -378,7 +378,7 @@ $('sms-hide-view').addEventListener('click',()=>{
 async function loadSentNotices(){
  const all=[];const pageSize=500;let offset=0;
  while(true){
-  const {data,error}=await client.from('portal_notifications').select('id,title,body,student_id,created_at').order('created_at',{ascending:false}).range(offset,offset+pageSize-1);
+  const {data,error}=await client.from('portal_notifications').select('id,title,body,student_id,created_at,revised_at,concern_response').order('created_at',{ascending:false}).range(offset,offset+pageSize-1);
   if(error){$('sms-notice-sync').textContent='Announcement refresh failed: '+error.message;return false}
   all.push(...(data||[]));if(!data||data.length<pageSize)break;
   offset+=pageSize;if(offset>=2000){$('sms-notice-sync').textContent='Showing latest 2,000 announcements; older history remains in Supabase.';break}
@@ -458,7 +458,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)smsBackgro
    const r=records.find(s=>s.id===x.student_id);
    return '<article class="sms-concern-admin-item"><strong>'+escapeHTML(r?.full_name||'Student')+'</strong> <small>'+escapeHTML(r?.email||'')+' · '+escapeHTML(new Date(x.created_at).toLocaleString())+'</small><p>'+escapeHTML(x.message)+'</p><div class="sms-concern-review-controls">'+(x.reviewed_at?'<span class="sms-concern-reviewed-label">✓ Reviewed</span>':'<button type="button" class="sms-mark-reviewed" data-concern-id="'+escapeHTML(x.id)+'">Mark as Reviewed</button>')+'</div></article>';
   }).join(''):'No enquiries match this search.';
-  list.querySelectorAll('article').forEach((a,i)=>{const x=visible[i];if(x.responded){const label=document.createElement('span');label.className='a60-responded';label.textContent='✓ Responded';a.append(label);return;}const b=document.createElement('button');b.type='button';b.textContent='Reply to this concern';b.onclick=()=>{window.smsSelectedConcern=x; $('noticetarget').value=x.student_id;$('sms-concern-response').checked=true;$('noticetitle').value='Response to your concern';$('noticebody').focus();$('noticeform').scrollIntoView({block:'center'});};a.append(b);});
+  list.querySelectorAll('article').forEach((a,i)=>{const x=visible[i];if(x.responded){const label=document.createElement('span');label.className='a60-responded';label.textContent='✓ Responded';a.append(label);const edit=document.createElement('button');edit.type='button';edit.textContent='Edit and resend reply';edit.onclick=()=>smsOpenNoticeEditor(x.sentReply||{title:'Response to your concern',body:x.admin_reply,student_id:x.student_id,legacyConcern:x.id,concern_response:true},status);a.append(edit);return;}const b=document.createElement('button');b.type='button';b.textContent='Reply to this concern';b.onclick=()=>{window.smsSelectedConcern=x; $('noticetarget').value=x.student_id;$('sms-concern-response').checked=true;$('noticetitle').value='Response to your concern';$('noticebody').focus();$('noticeform').scrollIntoView({block:'center'});};a.append(b);});
   list.querySelectorAll('.sms-mark-reviewed').forEach(button=>{button.onclick=async()=>{if(button.disabled)return;button.disabled=true;button.textContent='Saving…';const {data:{user},error:authError}=await client.auth.getUser();if(authError||!user){status.textContent='Please sign in again to mark this enquiry reviewed.';button.disabled=false;button.textContent='Mark as Reviewed';return}const {data,error}=await client.from('portal_student_concerns').update({reviewed_at:new Date().toISOString(),reviewed_by:user.id}).eq('id',button.dataset.concernId).is('reviewed_at',null).select('id,reviewed_at').maybeSingle();if(error||!data){status.textContent='Unable to mark enquiry reviewed: '+(error?.message||'It may already have been reviewed. Refresh to check.');button.disabled=false;button.textContent='Mark as Reviewed';return}const row=concerns.find(x=>x.id===data.id);if(row)row.reviewed_at=data.reviewed_at;updateConcernBadge();render();};});
   el('sms-concern-prev').disabled=page===0;
   el('sms-concern-next').disabled=page>=pages-1;
@@ -474,14 +474,14 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)smsBackgro
     if(error)throw error;
     const rows=data||[];all.push(...rows);if(rows.length<chunk)break;offset+=chunk;
    }
-   const responded=new Set();
+   const responded=new Map();
    for(let offset=0;;offset+=500){
-    const {data,error}=await client.from('portal_notifications').select('concern_id').eq('concern_response',true).not('concern_id','is',null).order('id').range(offset,offset+499);
+    const {data,error}=await client.from('portal_notifications').select('id,title,body,student_id,concern_id,concern_response,created_at,revised_at').eq('concern_response',true).not('concern_id','is',null).order('created_at',{ascending:false}).order('id').range(offset,offset+499);
     if(error)throw error;
-    for(const row of data||[])responded.add(String(row.concern_id));
+    for(const row of data||[])if(!responded.has(String(row.concern_id)))responded.set(String(row.concern_id),row);
     if(!data||data.length<500)break;
    }
-   concerns=all.map(x=>({...x,responded:Boolean(x.admin_reply)||responded.has(String(x.id))}));updateConcernBadge();
+   concerns=all.map(x=>({...x,sentReply:responded.get(String(x.id)),responded:Boolean(x.admin_reply)||responded.has(String(x.id))}));updateConcernBadge();
    render();return true;
   }catch(e){status.textContent='Could not refresh enquiries: '+(e?.message||String(e));return false}
   finally{loading=false;refresh.disabled=false;refresh.textContent=original}
@@ -513,7 +513,7 @@ body #dashboard .card,body #dashboard .portal-card,body #dashboard section,body 
 <script>
 (()=>{const list=document.getElementById('public-list'), status=document.getElementById('public-status'), count=document.getElementById('public-count');let busy=false;window.loadPublicEnquiries=async()=>{if(busy)return;busy=true;status.textContent='Loading…';try{if(!await checkAdmin())throw Error('Administrator sign-in required.');const {data,error}=await client.from('portal_public_enquiries').select('*').order('created_at',{ascending:false});if(error)throw error;const archiveResult=await client.rpc('sms_a60_enquiry_archive');if(archiveResult.error&&!['PGRST202','42883'].includes(archiveResult.error.code))throw archiveResult.error;const archived=new Set(archiveResult.data||[]);const active=data.filter(x=>x.status!=='resolved'&&!archived.has(String(x.id)));count.textContent=active.filter(x=>x.status==='new').length;list.replaceChildren();for(const x of active){const a=document.createElement('article');a.className='sms-concern-admin-item';for(const [tag,t] of [['strong',x.full_name+' · '+x.subject],['p',x.email+' | '+x.whatsapp],['p',x.medical_school||''],['small',new Date(x.created_at).toLocaleString()+' · '+x.status],['p',x.message]]){const el=document.createElement(tag);el.textContent=t;el.style.overflowWrap='anywhere';el.style.whiteSpace='pre-wrap';a.append(el);}const reply=document.createElement('textarea');reply.placeholder='Write your response';reply.maxLength=10000;reply.style.cssText='width:100%;min-height:100px';reply.onfocus=()=>reply.style.minHeight='240px';const send=document.createElement('button');send.type='button';send.textContent='Send response';send.onclick=async()=>{if(!reply.value.trim())return;send.disabled=true;const {error}=await client.from('portal_public_replies').insert({enquiry_id:x.id,body:reply.value.trim()});if(error){status.textContent=error.message;send.disabled=false;return;}reply.value='';send.disabled=false;status.textContent='Response sent. Use Delete from inbox to remove this enquiry while preserving its history.';await smsResponseHistory('public');};a.append(reply,send);const del=document.createElement('button');del.type='button';del.className='sms-inbox-delete';del.textContent='Delete from inbox';del.onclick=async()=>{if(!confirm('Remove this enquiry from the inbox? Its original question, replies and tracking code will be preserved.'))return;del.disabled=true;try{await window.smsAgenda.rpc('enquiry_archive',{enquiry:String(x.id)});busy=false;await window.loadPublicEnquiries();await smsResponseHistory('public');}catch(e){status.textContent=e.message;del.disabled=false;}};a.append(del);for(const state of ['reviewed']){if(x.status===state||x.status==='resolved')continue;const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Mark as '+state;b.onclick=async()=>{b.disabled=true;try{const r=await client.from('portal_public_enquiries').update({status:state}).eq('id',x.id).select('id').single();if(r.error)throw r.error;busy=false;await window.loadPublicEnquiries();}catch(e){status.textContent=e.message;b.disabled=false;}};a.append(b);}list.append(a);}status.textContent=active.length?active.length+' active enquiries':'No active public enquiries.';}catch(e){status.textContent='Could not load public enquiries: '+e.message;count.textContent='—';}finally{busy=false;}};document.getElementById('public-refresh').onclick=window.loadPublicEnquiries;document.getElementById('logout').addEventListener('click',()=>{list.replaceChildren();count.textContent='—';status.textContent='';});})();
 </script><style>.sms-history-scroll{max-height:340px;overflow:auto;overscroll-behavior:contain}.sms-history-scroll article{padding:12px;border-bottom:1px solid #dce2e8;white-space:pre-wrap;overflow-wrap:anywhere}.sms-response-history{margin:14px 0}.sms-response-history summary{cursor:pointer;font-weight:bold;color:#173451}</style><script>
-async function smsResponseHistory(kind){const root=document.getElementById('sms-history-'+kind);if(!root||!root.open)return;const box=root.querySelector('.sms-history-scroll');box.textContent='Loading…';try{if(!await checkAdmin())throw Error('Sign in required');let rows=[],offset=0;while(true){let q=kind==='public'?client.from('portal_public_replies').select('*,portal_public_enquiries(full_name,email,subject,message)'):client.from('portal_notifications').select('id,student_id,title,body,created_at,concern_id,portal_student_concerns(message)').eq('concern_response',true);const {data,error}=await q.order('created_at',{ascending:false}).range(offset,offset+199);if(error)throw error;rows.push(...data);if(data.length<200)break;offset+=200;}const statuses=new Map();if(kind==='student'){for(let i=0;i<rows.length;i+=200){const {data,error}=await client.rpc('sms_response_read_status',{p_ids:rows.slice(i,i+200).map(r=>r.id)});if(error)throw error;for(const x of data||[])statuses.set(x.notification_id,x);}}const term=root.querySelector('input').value.toLowerCase();box.replaceChildren();for(const r of rows){const person=kind==='public'?r.portal_public_enquiries:records.find(x=>x.id===r.student_id);const original=kind==='public'?person?.message:r.portal_student_concerns?.message;const status=statuses.get(r.id);const read=kind==='public'?!!r.read_at:status?.opened;const readAt=kind==='public'?r.read_at:status?.opened_at;const text=[person?.full_name,person?.email,new Date(r.created_at).toLocaleString(), 'Original: '+(original||'Not linked to a specific concern'),'Response: '+r.body,read?'Read'+(readAt?' · '+new Date(readAt).toLocaleString():''):read===false?'Unread':'Read status unavailable'].join('\n');if(!text.toLowerCase().includes(term))continue;const a=document.createElement('article');const badge=document.createElement('span');badge.textContent=read?'✓ Read':read===false?'● Unread':'Status unavailable';badge.style.cssText='display:inline-block;padding:4px 10px;border-radius:5px;font-weight:700;margin-bottom:10px;background:'+(read?'#e1f4e8':read===false?'#fff0d9':'#eef1f5')+';color:'+(read?'#20613d':read===false?'#92500b':'#46576a');const content=document.createElement('div');content.textContent=text;a.append(badge,content);box.append(a);}if(!box.children.length)box.textContent='No matching responses.';}catch(e){box.textContent='Unable to load history: '+e.message;}}
+async function smsResponseHistory(kind){const root=document.getElementById('sms-history-'+kind);if(!root||!root.open)return;const box=root.querySelector('.sms-history-scroll');box.textContent='Loading…';try{if(!await checkAdmin())throw Error('Sign in required');let rows=[],offset=0;while(true){let q=kind==='public'?client.from('portal_public_replies').select('*,portal_public_enquiries(full_name,email,subject,message)'):client.from('portal_notifications').select('id,student_id,title,body,created_at,revised_at,concern_id,concern_response,portal_student_concerns(message)').eq('concern_response',true);const {data,error}=await q.order('created_at',{ascending:false}).range(offset,offset+199);if(error)throw error;rows.push(...data);if(data.length<200)break;offset+=200;}const statuses=new Map();if(kind==='student'){for(let i=0;i<rows.length;i+=200){const {data,error}=await client.rpc('sms_response_read_status',{p_ids:rows.slice(i,i+200).map(r=>r.id)});if(error)throw error;for(const x of data||[])statuses.set(x.notification_id,x);}}const term=root.querySelector('input').value.toLowerCase();box.replaceChildren();for(const r of rows){const person=kind==='public'?r.portal_public_enquiries:records.find(x=>x.id===r.student_id);const original=kind==='public'?person?.message:r.portal_student_concerns?.message;const status=statuses.get(r.id);const read=kind==='public'?!!r.read_at:status?.opened;const readAt=kind==='public'?r.read_at:status?.opened_at;const text=[person?.full_name,person?.email,new Date(r.created_at).toLocaleString(), 'Original: '+(original||'Not linked to a specific concern'),'Response: '+r.body,read?'Read'+(readAt?' · '+new Date(readAt).toLocaleString():''):read===false?'Unread':'Read status unavailable'].join('\n');if(!text.toLowerCase().includes(term))continue;const a=document.createElement('article');const badge=document.createElement('span');badge.textContent=read?'✓ Read':read===false?'● Unread':'Status unavailable';badge.style.cssText='display:inline-block;padding:4px 10px;border-radius:5px;font-weight:700;margin-bottom:10px;background:'+(read?'#e1f4e8':read===false?'#fff0d9':'#eef1f5')+';color:'+(read?'#20613d':read===false?'#92500b':'#46576a');const content=document.createElement('div');content.textContent=text;a.append(badge,content);if(kind==='student'){const edit=document.createElement('button');edit.type='button';edit.textContent='Edit and resend reply';edit.onclick=()=>smsOpenNoticeEditor(r,$('sms-concern-admin-status'));a.append(edit);}box.append(a);}if(!box.children.length)box.textContent='No matching responses.';}catch(e){box.textContent='Unable to load history: '+e.message;}}
 for(const [kind,target] of [['public','public-list'],['student','sms-concern-admin-panel']]){const title=(kind==='public'?'Public Enquiry':'Student Concern')+' Response History';const opener=document.createElement('button');opener.type='button';opener.className='secondary sms-history-open';opener.textContent='Open '+title;const t=document.getElementById(target);(kind==='public'?t.parentElement:t).after(opener);const d=document.createElement('dialog');d.id='sms-history-'+kind;d.className='sms-history-dialog';d.setAttribute('aria-label',title);d.innerHTML='<header><h2>'+title+'</h2><button type="button" class="secondary sms-close-history">Close ×</button></header><div class="sms-history-tools"><input type="search" placeholder="Search name, email or response" aria-label="Search response history"><button type="button" class="sms-history-refresh">Refresh</button></div><div class="sms-history-scroll" tabindex="0"></div>';document.body.append(d);const box=d.querySelector('.sms-history-scroll');opener.onclick=()=>{d.showModal();smsResponseHistory(kind);};d.querySelector('.sms-close-history').onclick=()=>d.close();d.querySelector('.sms-history-refresh').onclick=()=>smsResponseHistory(kind);d.querySelector('input').onchange=()=>smsResponseHistory(kind);document.getElementById('logout').addEventListener('click',()=>{if(d.open)d.close();box.replaceChildren();});}
 </script><style>.sms-history-open{margin:14px 0}.sms-history-dialog{box-sizing:border-box;width:min(1200px,96vw);height:92vh;max-height:92vh;padding:24px;background:#fff;color:#233247;overflow:hidden;border:1px solid #dce2e8}.sms-history-dialog[open]{display:flex;flex-direction:column;gap:16px}.sms-history-dialog::backdrop{background:rgba(15,30,48,.65)}.sms-history-dialog header,.sms-history-tools{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}.sms-history-dialog h2{margin:0}.sms-history-tools input{flex:1;min-width:0}.sms-history-dialog .sms-history-scroll{flex:1;min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden}.sms-history-dialog article{background:#f7f9fc;border:1px solid #dce2e8;border-radius:8px;margin-bottom:16px;padding:20px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}.sms-inbox-delete{background:#a12632!important;border-color:#a12632!important;margin:8px}.sms-history-dialog button{flex-shrink:0}@media(max-width:600px){.sms-history-dialog{padding:12px}}</style><script>(()=>{const list=document.getElementById('public-list');const details=list.parentElement;const open=document.createElement('button');open.type='button';open.className='secondary';open.textContent='Open Public Enquiries';const d=document.createElement('dialog');d.className='sms-history-dialog';d.setAttribute('aria-label','Public Enquiries');d.innerHTML='<header><h2>Public Enquiries</h2><button type="button" class="secondary">Close ×</button></header>';details.before(open);d.append(list);list.classList.add('sms-history-scroll');list.style.maxHeight='none';const status=document.getElementById('public-status');d.append(status);details.remove();document.body.append(d);open.onclick=()=>{d.showModal();window.loadPublicEnquiries();};d.querySelector('button').onclick=()=>d.close();document.getElementById('logout').addEventListener('click',()=>{if(d.open)d.close();});})();</script><dialog id="sms-message-dialog" aria-labelledby="sms-message-heading"><header><h2 id="sms-message-heading"></h2><button type="button" id="sms-message-close">Close ×</button></header><div id="sms-message-content"></div><footer id="sms-message-actions"></footer></dialog><script>
 (()=>{const d=document.getElementById('sms-message-dialog'),h=document.getElementById('sms-message-heading'),c=document.getElementById('sms-message-content'),a=document.getElementById('sms-message-actions');let origin=null;const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b};function open(title,source){if(d.open)return false;origin=source;h.textContent=title;c.replaceChildren();a.replaceChildren();c.className='';d.showModal();return true}document.getElementById('sms-message-close').onclick=()=>d.close();d.addEventListener('close',()=>{c.replaceChildren();a.replaceChildren();if(origin?.isConnected){origin.dataset.smsReturning='1';origin.focus({preventScroll:true});delete origin.dataset.smsReturning}origin=null});
@@ -1799,4 +1799,81 @@ body #dashboard { padding-top: 20px !important; }
 #dashboard #editor #progresseditor .sms-visa-attempt label select:hover {
   background-color: #e3ebee;
 }
-</style></body></html>
+</style><dialog id="sms-sent-editor" class="sms-large-editor" aria-labelledby="sms-sent-heading">
+ <form id="sms-sent-form">
+  <div class="row"><h2 id="sms-sent-heading">Edit sent message</h2><button id="sms-sent-cancel" class="secondary" type="button">Cancel</button></div>
+  <p id="sms-sent-recipient"></p>
+  <label for="sms-sent-title">Title</label><input id="sms-sent-title" maxlength="160" required>
+  <label for="sms-sent-body">Message</label><textarea id="sms-sent-body" maxlength="3000" rows="8" required></textarea>
+  <div class="row"><button id="sms-sent-save" type="submit">Save and resend</button><span id="sms-sent-feedback" role="status"></span></div>
+ </form>
+</dialog>
+<script>
+const smsSentEditor=$('sms-sent-editor');
+let smsSentEdit=null;
+function smsNoticeManageButtons(row){
+ if(row.title==='Official payment receipt issued'&&String(row.body||'').includes('Receipt number:'))return '';
+ const id=esc(String(row.id));
+ return '<div class="row"><button type="button" data-sms-edit-notice="'+id+'">Edit and resend</button>'+
+  (row.concern_response?'':'<button type="button" class="secondary" data-sms-delete-notice="'+id+'">Delete announcement</button>')+'</div>';
+}
+function smsOpenNoticeEditor(row,status){
+ if(smsSentEditor.open)return;
+ smsSentEdit={row,status};
+ $('sms-sent-heading').textContent=row.concern_response?'Edit and resend reply':'Edit and resend announcement';
+ $('sms-sent-recipient').textContent='Recipient: '+(row.student_id?(records.find(x=>x.id===row.student_id)?.full_name||'Original student'):'All students');
+ $('sms-sent-title').value=row.title;
+ $('sms-sent-body').value=row.body;
+ $('sms-sent-feedback').textContent='';
+ smsSentEditor.showModal();
+}
+async function smsRefreshMessageManagement(){
+ await Promise.allSettled([loadSentNotices(),window.smsLoadAdminConcerns?.(),smsResponseHistory('student')]);
+}
+$('sms-sent-cancel').onclick=()=>smsSentEditor.close();
+smsSentEditor.addEventListener('cancel',event=>{if($('sms-sent-save').disabled)event.preventDefault();});
+smsSentEditor.addEventListener('close',()=>{smsSentEdit=null;});
+$('sms-sent-form').onsubmit=async event=>{
+ event.preventDefault();
+ const button=$('sms-sent-save');
+ if(!smsSentEdit||button.disabled)return;
+ const {row,status}=smsSentEdit;
+ const title=$('sms-sent-title').value.trim(),body=$('sms-sent-body').value.trim();
+ const feedback=$('sms-sent-feedback');
+ if(!title||!body){feedback.textContent='Enter a title and a message.';return;}
+ button.disabled=true;
+ $('sms-sent-cancel').disabled=true;
+ feedback.textContent='Resending…';
+ try{
+  const {error}=row.legacyConcern
+   ? await client.rpc('sms_admin_resend_legacy_reply',{p_concern:row.legacyConcern,p_previous:row.body,p_title:title,p_body:body})
+   : await client.rpc('sms_admin_manage_notice',{p_id:row.id,p_version:row.revised_at||row.created_at,p_title:title,p_body:body,p_delete:false});
+  if(error)throw error;
+  smsSentEditor.close();
+  await smsRefreshMessageManagement();
+  status.textContent=row.concern_response?'Reply updated and resent.':'Announcement updated and resent.';
+ }catch(error){feedback.textContent='Could not resend: '+error.message;}
+ finally{button.disabled=false;$('sms-sent-cancel').disabled=false;}
+};
+$('sms-history-list').addEventListener('click',async event=>{
+ const button=event.target.closest('[data-sms-edit-notice],[data-sms-delete-notice]');
+ if(!button||button.disabled)return;
+ const row=smsAllSentNotices.find(item=>String(item.id)===(button.dataset.smsEditNotice||button.dataset.smsDeleteNotice));
+ if(!row)return;
+ const status=$('sms-notice-sync');
+ if(button.dataset.smsEditNotice){smsOpenNoticeEditor(row,status);return;}
+ if(!confirm('Delete this announcement from the admin dashboard and all recipient portals?'))return;
+ button.disabled=true;
+ try{
+  const {error}=await client.rpc('sms_admin_manage_notice',{p_id:row.id,p_version:row.revised_at||row.created_at,p_title:null,p_body:null,p_delete:true});
+  if(error)throw error;
+  smsAllSentNotices=smsAllSentNotices.filter(item=>item.id!==row.id);
+  smsHiddenNotices.delete(String(row.id));
+  smsSaveHidden();
+  smsRenderSentNotices();
+  await loadSentNotices();
+  status.textContent='Announcement deleted from recipient portals.';
+ }catch(error){status.textContent='Could not delete: '+error.message;button.disabled=false;}
+});
+</script>
+</body></html>
