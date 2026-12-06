@@ -810,6 +810,10 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 .a60-document-form-editor[hidden] { display: none; }
 </style><script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script><script>(() => {
  const A = window.smsAgenda = {};
+ A.applicationFeeItems=['form','photo','ghanacard','passport'];
+ A.paymentEligible=(state,key)=>A.applicationFeeItems.includes(key)
+  ? state?.visa_payments?.visa_application===true
+  : state?.eligible===true;
  A.labels = {form:'USCE Form', photo:'Passport Photograph', ghanacard:'Ghana Card', passport:'Passport Bio-data Page', letter:'Letter of Intention', electives:'Electives',
   interview:'Book Interview Sessions', vaccinations:'Vaccinations', malpractice:'Malpractice Fees', hipaa:'HIPAA Fees'};
  A.sections = {documentation:'Personal Documentation', electives:'Electives', interview:'Book Interview Sessions',
@@ -1290,7 +1294,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     A.el('strong',label,payment);
     A.el('span',payments[key]?'Verified':'Awaiting verification',payment);
    }
-   A.el('p',data.eligible?'Changes are saved as soon as you enable or disable a section.':'Both visa fees must be verified before you can enable a section.',panel);
+   A.el('p','The verified visa application fee lets you enable the USCE Form, Ghana Card, Passport Photograph, and Passport Bio-data Page. All other sections require both visa fees to be verified.',panel);
    const tiles=A.el('div',null,panel);tiles.className='a60-access-grid';
    const tone={form:'documentation',photo:'documentation',ghanacard:'documentation',passport:'documentation',letter:'documentation',electives:'electives',
     interview:'interview',vaccinations:'vaccinations',malpractice:'compliance',hipaa:'compliance'};
@@ -1334,12 +1338,14 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     const busy=controls.some(row=>row.busy);
     for(const {key,state,button} of controls){
      const enabled=Boolean(data.permissions[key]);
-     state.textContent=enabled?(data.eligible?'Enabled':'Payment verification required'):'Disabled';
-     state.dataset.enabled=String(enabled&&data.eligible);
+     const eligible=A.paymentEligible(data,key);
+     const requirement=A.applicationFeeItems.includes(key)?'Application fee verification required':'Both visa fees must be verified';
+     state.textContent=eligible?(enabled?'Enabled':'Disabled'):requirement;
+     state.dataset.enabled=String(enabled&&eligible);
      button.textContent=enabled?'Disable':'Enable';
      button.dataset.action=enabled?'disable':'enable';
      button.setAttribute('aria-label',button.textContent+' '+A.labels[key]);
-     button.disabled=busy||(!enabled&&!data.eligible);
+     button.disabled=busy||(!enabled&&!eligible);
     }
    }
    paint();

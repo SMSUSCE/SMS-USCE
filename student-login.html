@@ -1525,6 +1525,10 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
 .a60-document-form-editor[hidden] { display: none; }
 </style><script>(() => {
  const A = window.smsAgenda = {};
+ A.applicationFeeItems=['form','photo','ghanacard','passport'];
+ A.paymentEligible=(state,key)=>A.applicationFeeItems.includes(key)
+  ? state?.visa_payments?.visa_application===true
+  : state?.eligible===true;
  A.labels = {form:'USCE Form', photo:'Passport Photograph', ghanacard:'Ghana Card', passport:'Passport Bio-data Page', letter:'Letter of Intention', electives:'Electives',
   interview:'Book Interview Sessions', vaccinations:'Vaccinations', malpractice:'Malpractice Fees', hipaa:'HIPAA Fees'};
  A.sections = {documentation:'Personal Documentation', electives:'Electives', interview:'Book Interview Sessions',
@@ -1757,11 +1761,13 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   };
  }
  menu.querySelectorAll('[data-sms-go]:not([data-sms-go^="a60-"])').forEach(b=>b.addEventListener('click',()=>{active=null;}));
+ function itemAllowed(snapshot,key){
+  return A.paymentEligible(snapshot,key)&&snapshot.permissions?.[key]===true;
+ }
  function allowed(k){
-  if(!state?.eligible)return false;
-  if(k==='documentation')return documentationKeys.some(key=>state.permissions[key]===true);
-  if(k==='compliance')return complianceKeys.some(key=>state.permissions[key]===true);
-  return state.permissions[k]===true;
+  if(k==='documentation')return documentationKeys.some(key=>itemAllowed(state,key));
+  if(k==='compliance')return complianceKeys.some(key=>itemAllowed(state,key));
+  return itemAllowed(state,k);
  }
  async function refresh(redraw){
   if(busy||!client||dash.classList.contains('hidden')||!window.activeStudent)return;
@@ -1769,14 +1775,14 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   try{
    const next=await A.rpc('state',{s:id});
    if(dash.classList.contains('hidden')||String(window.activeStudent?.id)!==id)return;
-   const oldPermissions=state?.permissions;
+   const previousState=state;
    const visibleKinds=active==='documentation'?documentationKeys:active==='compliance'?complianceKeys:[active];
    const sectionRows=()=>JSON.stringify(state?.rows.filter(r=>visibleKinds.includes(r.kind))
      .map(r=>[r.kind,r.item,r.updated_at,r.status])||[]);
    const previousRows=sectionRows();
    student=id; state=next;
    if(smsPreview){
-    state={...next,badges:{},rows:next.rows.filter(row=>next.permissions[row.kind]===true&&row.status!=='admin_draft')};
+    state={...next,badges:{},rows:next.rows.filter(row=>itemAllowed(next,row.kind)&&row.status!=='admin_draft')};
    }
    for(const [k,b] of Object.entries(links)){
     b.hidden=!allowed(k);panels[k].hidden=b.hidden;
@@ -1785,9 +1791,9 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
     const isNew=k==='compliance'?complianceKeys.some(key=>state.permissions[key]&&state.badges[key]):state.badges[k];
     if(isNew){const span=A.el('span','NEW',b);span.className='a60-new';}
    }
-   if(!state.permissions.form||!row('form'))formOpen=false;
+   if(!itemAllowed(state,'form')||!row('form'))formOpen=false;
    if(active&&!allowed(active)){active=null;menu.querySelector('[data-sms-go="home"]')?.click();}
-   const permissionsChanged=visibleKinds.some(key=>oldPermissions?.[key]!==state.permissions[key]);
+   const permissionsChanged=visibleKinds.some(key=>itemAllowed(previousState,key)!==itemAllowed(state,key));
    if(active&&(redraw||permissionsChanged||previousRows!==sectionRows()))render(active);
   }catch(error){if(active){const p=panels[active].querySelector('.a60-feedback');if(p)p.textContent=error.message;}}
   finally{busy=false;}
@@ -2051,8 +2057,8 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    editor.className='a60-document-form-editor';
    editor.setAttribute('aria-labelledby','a60-form-editor-title');
    editor.hidden=true;
-   if(state.permissions.form)documentForm(documents,editor);
-   for(const kind of ['photo','ghanacard','passport','letter'])if(state.permissions[kind])documentUpload(documents,kind);
+   if(itemAllowed(state,'form'))documentForm(documents,editor);
+   for(const kind of ['photo','ghanacard','passport','letter'])if(itemAllowed(state,kind))documentUpload(documents,kind);
    host.append(editor);
   }else if(k==='electives'){
    const docs=state.rows.filter(r=>r.kind===k&&r.status==='released');
