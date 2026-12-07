@@ -772,6 +772,16 @@ function smsPortalRead(key,read,force=false){
  smsPortalReads.set(key,current);
  return current.pending;
 }
+let smsActivityAttempt=0;
+function smsRecordActivity(){
+ if(smsPreview||!client||!window.activeStudent||$('dashboard').classList.contains('hidden')
+    ||document.visibilityState!=='visible'||Date.now()-smsActivityAttempt<60000)return;
+ smsActivityAttempt=Date.now();
+ void Promise.resolve(client.rpc('sms_record_portal_activity',{s:String(window.activeStudent.id)})).catch(()=>{});
+}
+document.addEventListener('visibilitychange',smsRecordActivity);
+document.addEventListener('pointerdown',smsRecordActivity,{passive:true});
+document.addEventListener('keydown',smsRecordActivity);
 function scrollMilestones(dir){const el=$('milestones');el.scrollBy({left:dir*Math.min(el.clientWidth*.82,660),behavior:'smooth'})}function view(id){for(const x of ['auth','setup','dashboard'])$(x).classList.toggle('hidden',x!==id)}async function load(){if(!client)return msg('Portal configuration is not complete. Please contact SMS-USCE.',true);const {data:{user},error:e}=await client.auth.getUser();if(e||!user){view('auth');return}let r,p;if(smsPreview){const result=await client.rpc('sms_admin_student_preview',{target_student:smsPreviewId});if(result.error||!result.data){view('auth');msg('Administrator preview unavailable. Sign in with an authorized administrator account and check the SQL installation.',true);return}smsSnapshot=result.data;r={data:smsSnapshot.student};p={data:smsSnapshot.progress};}else{r=await client.rpc('sms_portal_verified_registration');
  if(['PGRST202','42883'].includes(r.error?.code)){
   view('auth');
@@ -790,7 +800,7 @@ $('milestones').textContent='Loading milestones…';
 $('mypayments').textContent='Loading payment submissions…';
 $('notices').textContent='Loading updates…';
 $('sms-official-receipts').replaceChildren(receiptNode('p','Loading official receipts…'));
-view('dashboard');
+view('dashboard');smsActivityAttempt=0;smsRecordActivity();
 void Promise.allSettled([loadNotices(),loadPayments(),window.smsLoadConcerns?.()]);
 void smsRefreshMilestones(p);
 }
