@@ -276,7 +276,7 @@ function drawCycles(focusAttempt) {
   });
 }
 drawCycles();smsDraft.base=base;smsDraft.controls=controls;}
-async function checkAdmin(){return recoverAdminSession()}async function smsLoadFx(){const {data,error}=await client.rpc('sms_current_fx');if(error){$('smsfxfeedback').textContent=error.message;return;} $('smsfxrate').value=data.rate;$('smsfxdate').textContent='Last updated: '+new Date(data.asof).toLocaleString();} $('smsfxform').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const {error}=await client.rpc('sms_set_manual_fx',{new_rate:Number($('smsfxrate').value)});if(error)throw error;await smsLoadFx();$('smsfxfeedback').textContent='Saved. New payment quotations will use this rate.';}catch(err){$('smsfxfeedback').textContent=err.message;}finally{b.disabled=false;}};async function load(){if(!await checkAdmin()){const {data:{session}}=await client.auth.getSession();if(session){msg('Connection interrupted. Your sign-in is saved; please retry shortly.',true);return}view('auth');msg('Please sign in to access the administrator dashboard.',true);return}const r=await client.from('student_registrations').select('id,full_name,email,registration_number,payment_status,preferred_specialty,rotation_duration').order('created_at',{ascending:false}).limit(500);if(r.error){msg('Unable to load registrations: '+r.error.message,true);return}records=r.data||[];smsLastSeen=null;void smsLoadLastSeen(records);if(window.smsLoadAdminConcerns)window.smsLoadAdminConcerns();$('total').textContent=records.length;$('verified').textContent=records.filter(x=>x.payment_status==='verified').length;$('pending').textContent=records.filter(x=>x.payment_status!=='verified').length;view('dashboard');smsLoadFx();if(window.loadPublicEnquiries)window.loadPublicEnquiries();render();populateNoticeTargets();await Promise.all([loadPaymentReviews(),loadSentNotices(),loadInstructionEditor()])}function render(){const q=$('search').value.toLowerCase();$('rows').innerHTML=records.filter(x=>[x.full_name,x.email,x.registration_number].some(y=>String(y||'').toLowerCase().includes(q))).map(x=>'<tr><td><strong>'+esc(x.full_name)+'</strong><br><span class="muted">'+esc(x.email)+'</span></td><td>'+esc(x.registration_number)+'</td><td><span class="badge">'+esc(x.payment_status)+'</span></td><td>'+esc(smsLastSeenLabel(x.id))+'</td><td><button data-edit="'+esc(x.id)+'">Manage</button></td></tr>').join('');document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit))}async function edit(id){selected=records.find(x=>x.id===id);if(!selected)return;$('editname').textContent=selected.full_name;let preview=$('sms-view-student');if(!preview){preview=document.createElement('button');preview.id='sms-view-student';preview.type='button';preview.textContent='View Student Portal';$('editref').after(preview)}preview.onclick=()=>window.open('student-login.html?admin_view='+encodeURIComponent(id),'_blank','noopener');$('editref').textContent=(selected.registration_number||'')+' · '+(selected.email||'');$('pay').value=selected.payment_status==='verified'?'verified':'pending';smsAdminReceiptPanel(selected.id);$('sms-manage-specialty').value=selected.preferred_specialty||'';$('sms-manage-duration').value=String(selected.rotation_duration||'').replace(/[^0-9]/g,'')||'';const r=await client.from('student_portal_progress').select('*').eq('student_id',id).maybeSingle();progress=r.data||null;const el=$('progresseditor');el.innerHTML='';if(r.error){$('editmessage').textContent='Unable to load progress: '+r.error.message}else if(!progress){$('editmessage').textContent='No milestone record found for this registration.'}else{$('editmessage').textContent='';smsRenderEditor(progress,el)}$('editor').classList.remove('hidden');$('editor').scrollIntoView({behavior:'smooth'})}$('save').onclick=async()=>{if(!selected)return;const b=$('save');b.disabled=true;$('editmessage').textContent='Saving…';try{
+async function checkAdmin(){return recoverAdminSession()}async function smsLoadFx(){const {data,error}=await client.rpc('sms_current_fx');if(error){$('smsfxfeedback').textContent=error.message;return;} $('smsfxrate').value=data.rate;$('smsfxdate').textContent='Last updated: '+new Date(data.asof).toLocaleString();} $('smsfxform').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const {error}=await client.rpc('sms_set_manual_fx',{new_rate:Number($('smsfxrate').value)});if(error)throw error;await smsLoadFx();$('smsfxfeedback').textContent='Saved. New payment quotations will use this rate.';}catch(err){$('smsfxfeedback').textContent=err.message;}finally{b.disabled=false;}};async function load(){if(!await checkAdmin()){const {data:{session}}=await client.auth.getSession();if(session){msg('Connection interrupted. Your sign-in is saved; please retry shortly.',true);return}view('auth');msg('Please sign in to access the administrator dashboard.',true);return}const r=await client.from('student_registrations').select('id,full_name,email,registration_number,payment_status,preferred_specialty,rotation_duration').order('created_at',{ascending:false}).limit(500);if(r.error){msg('Unable to load registrations: '+r.error.message,true);return}records=r.data||[];smsLastSeen=null;void smsLoadLastSeen(records);if(window.smsLoadAdminConcerns)window.smsLoadAdminConcerns();$('total').textContent=records.length;$('verified').textContent=records.filter(x=>x.payment_status==='verified').length;$('pending').textContent=records.filter(x=>x.payment_status!=='verified').length;view('dashboard');smsLoadFx();if(window.loadPublicEnquiries)window.loadPublicEnquiries();render();populateNoticeTargets();await Promise.all([loadPaymentReviews(),loadSentNotices(),loadInstructionEditor()])}function render(){const q=$('search').value.toLowerCase();$('rows').innerHTML=records.filter(x=>[x.full_name,x.email,x.registration_number].some(y=>String(y||'').toLowerCase().includes(q))).map(x=>'<tr><td><strong>'+esc(x.full_name)+'</strong><br><span class="muted">'+esc(x.email)+'</span></td><td>'+esc(x.registration_number)+'</td><td><span class="badge">'+esc(x.payment_status)+'</span></td><td>'+esc(smsLastSeenLabel(x.id))+'</td><td><div class="sms-student-row-actions"><button type="button" data-sms-access="'+esc(x.id)+'">Access Management</button><button data-edit="'+esc(x.id)+'">Manage</button></div></td></tr>').join('');document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));$('rows').querySelectorAll('[data-sms-access]').forEach(b=>b.onclick=()=>window.smsOpenStudentAccess(b.dataset.smsAccess))}async function edit(id){selected=records.find(x=>x.id===id);if(!selected)return;$('editname').textContent=selected.full_name;let preview=$('sms-view-student');if(!preview){preview=document.createElement('button');preview.id='sms-view-student';preview.type='button';preview.textContent='View Student Portal';$('editref').after(preview)}preview.onclick=()=>window.open('student-login.html?admin_view='+encodeURIComponent(id),'_blank','noopener');$('editref').textContent=(selected.registration_number||'')+' · '+(selected.email||'');$('pay').value=selected.payment_status==='verified'?'verified':'pending';smsAdminReceiptPanel(selected.id);$('sms-manage-specialty').value=selected.preferred_specialty||'';$('sms-manage-duration').value=String(selected.rotation_duration||'').replace(/[^0-9]/g,'')||'';const r=await client.from('student_portal_progress').select('*').eq('student_id',id).maybeSingle();progress=r.data||null;const el=$('progresseditor');el.innerHTML='';if(r.error){$('editmessage').textContent='Unable to load progress: '+r.error.message}else if(!progress){$('editmessage').textContent='No milestone record found for this registration.'}else{$('editmessage').textContent='';smsRenderEditor(progress,el)}$('editor').classList.remove('hidden');$('editor').scrollIntoView({behavior:'smooth'})}$('save').onclick=async()=>{if(!selected)return;const b=$('save');b.disabled=true;$('editmessage').textContent='Saving…';try{
  if(!await checkAdmin())throw Error('Your administrator session could not be renewed. Please sign in again. Your selections remain on this page.');
  const newPay=$('pay').value;
  if(newPay==='verified' && selected.payment_status!=='verified'){const amount=prompt('Enter actual registration payment received in GHS (not the current advertised fee):');if(amount===null||!Number.isFinite(Number(amount))||Number(amount)<=0)throw Error('Actual registration amount required.');const rr=await client.rpc('sms_verify_registration_receipt',{target_student:selected.id,actual_amount:Number(amount)});if(rr.error)throw Error(rr.error.message);selected.payment_status='verified';}
@@ -696,11 +696,11 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 /* Core dashboard button rules use !important, so scope these overrides to the program controls. */
 .a60-admin{background:linear-gradient(140deg,#fbf9f6,#f6f5fa);border-color:#e0dbe6}
 .a60-admin [data-section]{--section-fill:#efe7fa;--section-ink:#512f78;--section-line:#c4acd9;--section-strong:#674391}
-.a60-admin [data-section=documentation]{--section-fill:#e3f3ed;--section-ink:#16483b;--section-line:#8ec3b1;--section-strong:#286b58}
-.a60-admin [data-section=electives]{--section-fill:#fbefd6;--section-ink:#663f0e;--section-line:#d8b875;--section-strong:#815414}
-.a60-admin [data-section=interview]{--section-fill:#fbe6e8;--section-ink:#713443;--section-line:#d7a2ae;--section-strong:#8d4259}
-.a60-admin [data-section=vaccinations]{--section-fill:#eaf1d9;--section-ink:#435324;--section-line:#b2c38b;--section-strong:#546f31}
-.a60-admin [data-section=compliance]{--section-fill:#e5ebfa;--section-ink:#303f75;--section-line:#a4b3d8;--section-strong:#4c5d91}
+:is(.a60-admin,.sms-student-access-dialog) [data-section=documentation]{--section-fill:#e3f3ed;--section-ink:#16483b;--section-line:#8ec3b1;--section-strong:#286b58}
+:is(.a60-admin,.sms-student-access-dialog) [data-section=electives]{--section-fill:#fbefd6;--section-ink:#663f0e;--section-line:#d8b875;--section-strong:#815414}
+:is(.a60-admin,.sms-student-access-dialog) [data-section=interview]{--section-fill:#fbe6e8;--section-ink:#713443;--section-line:#d7a2ae;--section-strong:#8d4259}
+:is(.a60-admin,.sms-student-access-dialog) [data-section=vaccinations]{--section-fill:#eaf1d9;--section-ink:#435324;--section-line:#b2c38b;--section-strong:#546f31}
+:is(.a60-admin,.sms-student-access-dialog) [data-section=compliance]{--section-fill:#e5ebfa;--section-ink:#303f75;--section-line:#a4b3d8;--section-strong:#4c5d91}
 #dashboard .a60-admin .a60-section-grid button{
  background:var(--section-fill)!important;color:var(--section-ink)!important;
  border:1px solid var(--section-line)!important;border-radius:12px!important;
@@ -733,6 +733,12 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 #dashboard .a60-admin .a60-workspace-body .a60-access-toggle{grid-column:2;grid-row:1/span 2;min-width:77px;min-height:38px;margin:0}
 #dashboard .a60-admin .a60-workspace-body .a60-access-toggle[data-action=enable]{background:var(--section-strong)!important;color:#fff!important}
 #dashboard .a60-admin .a60-workspace-body .a60-access-toggle[data-action=disable]{background:#fff!important;color:var(--section-ink)!important}
+.sms-student-row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.sms-student-access-dialog{box-sizing:border-box;width:min(980px,94vw);max-width:100%;padding:clamp(14px,3vw,26px)}
+.sms-access-preview{display:inline-block;margin:4px 0 4px 10px;padding:8px 12px;color:#193f65;background:#eef4fb;border:1px solid #b8cce0;border-radius:5px;font-weight:700}
+.sms-student-access-dialog [data-section=rotations]{--section-fill:#e9f0fa;--section-ink:#233f68;--section-line:#9bb2d3;--section-strong:#365984}
+.sms-student-access-dialog .a60-access-toggle{grid-column:2;grid-row:1/span 2;min-width:76px;min-height:38px;margin:0;background:var(--section-strong)}
+.sms-student-access-dialog .a60-access-toggle[data-action=disable]{color:var(--section-ink);background:#fff;border:1px solid var(--section-line)}
 .a60-access-feedback:empty{display:none}
 .a60-preview-note{font-weight:600;color:#5a4773}
 @media(max-width:680px){.a60-access-grid,.a60-access-payments{grid-template-columns:1fr}}
@@ -1291,7 +1297,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   body.scrollIntoView({block:'nearest'});
  }
  function modal(title,render){
-  const d=A.el('dialog',null,document.body);d.className='a60-dialog';
+  const d=A.el('dialog',null,document.body);d.className='a60-dialog';d.setAttribute('aria-label',title);
   A.el('h2',title,d);A.feedback(d);A.button(d,'Close',()=>d.close());
   render(d);
   d.onclose=()=>d.remove();d.showModal();
@@ -1306,7 +1312,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   const states=["Ohio", "Michigan", "Indiana", "Missouri", "Kansas", "Iowa", "Wisconsin", "Kentucky", "West Virginia", "Tennessee", "Alabama", "Arkansas", "Oklahoma", "Pennsylvania", "New York", "Nebraska", "Louisiana", "Mississippi", "South Carolina", "Minnesota"];
   const specialties=["Internal Medicine", "General Surgery", "Obstetrics & Gynecology", "Paediatrics", "Gastroenterology", "Plastic Surgery", "Hematology / Oncology", "Cardiology", "Pulmonology", "Neurosurgery", "Pathology", "Radiology", "Dermatology"];
   const section=A.el('section',null,host);
-  A.el('p','Choose up to five states. Add one row for each specialty and its rotation fee.',section);
+  A.el('p','Choose up to five states. Add one row for each specialty and its rotation fee. Use Access Management to control what the student sees.',section);
   const feedback=A.feedback(section);
   const editor=A.el('div',null,section);
   let saving=false;
@@ -1329,7 +1335,6 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      fields.push(field);
      A.button(row,'Remove option',()=>{fields.splice(fields.indexOf(field),1);row.remove();});
     }
-    const enabled=A.form(editor,'Enable access for this student','checkbox',Boolean(data.enabled));
     A.button(editor,'Add rotation option',()=>add());
     for(const option of data.options)add(option);
     if(!data.options.length)add();
@@ -1341,12 +1346,11 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
       return {state:state.value,specialty:specialty.value,fee_usd:Number(fee.value)};
      });
      if(new Set(options.map(x=>x.state)).size>5)throw Error('Choose no more than five states.');
-     const publish=enabled.checked;
      saving=true;
      try{
-      const {error}=await client.rpc('sms_save_rotation_options',{target:id,show_options:publish,items:options});
+      const {data:enabled,error}=await client.rpc('sms_edit_rotation_options',{target:id,items:options});
       if(error)throw error;
-      feedback.textContent=publish?'Saved. Access is enabled.':'Saved. Access is disabled.';
+      feedback.textContent=enabled?'Saved. Access is enabled.':'Saved. Access is disabled.';
      }catch(error){feedback.textContent=error.message;}
      finally{saving=false;}
     });
@@ -1354,87 +1358,127 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   })();
  }
  function access(host){
-  const selection=selectStudent(host),panel=A.el('div',null,host);
-  selection.onchange=async()=>{
-   const id=selection.value;panel.replaceChildren(); if(!id)return;
-   A.el('h4',name(id),panel);
-   const loading=A.el('p','Checking visa payments and permissions…',panel);
-   loading.setAttribute('role','status');
-   let data;
-   try{data=await A.rpc('state',{s:id});}
-   catch(error){
-    if(selection.value===id){
-     loading.textContent=error.message;
-     A.button(panel,'Retry loading permissions',()=>selection.onchange());
-    }
-    return;
+  const search=A.form(host,'Search student name, email or registration ID','search',studentFilter);
+  search.autocomplete='off';
+  const scroll=A.el('div',null,host);scroll.className='sms-registration-scroll';
+  const table=A.el('table',null,scroll);table.setAttribute('aria-label','Students and access management');
+  const heading=A.el('tr',null,A.el('thead',null,table));
+  for(const label of ['Student','Registration ID','Access']){
+   A.el('th',label,heading).scope='col';
+  }
+  const list=A.el('tbody',null,table);
+  function drawStudents(){
+   studentFilter=search.value;
+   list.replaceChildren();
+   for(const record of records.filter(record=>matchesStudent(record,studentFilter))){
+    const row=A.el('tr',null,list);
+    A.el('th',record.full_name||'Student',row).scope='row';
+    A.el('td',record.registration_number||'—',row);
+    A.button(A.el('td',null,row),'Access Management',()=>openStudentAccess(String(record.id)));
    }
-   if(selection.value!==id)return;
-   loading.remove();
-   const payments=data.visa_payments||{};
-   const paymentSummary=A.el('div',null,panel);paymentSummary.className='a60-access-payment-summary';
-   for(const [key,label] of [['visa_application','Visa Application Fee'],['visa_appointment','Visa Appointment Fee']]){
-    const payment=A.el('div',null,paymentSummary);
-    payment.dataset.verified=String(Boolean(payments[key]));
-    A.el('strong',label,payment);
-    A.el('span',payments[key]?'Verified':'Awaiting verification',payment);
-   }
-   A.el('p','The verified visa application fee lets you enable the USCE Form, Ghana Card, Passport Photograph, and Passport Bio-data Page. The other payment-gated sections require both visa fees to be verified.',panel);
-   const tiles=A.el('div',null,panel);tiles.className='a60-access-grid';
-   const tone={form:'documentation',photo:'documentation',ghanacard:'documentation',passport:'documentation',letter:'documentation',electives:'electives',
-    interview:'interview',vaccinations:'vaccinations',malpractice:'compliance',hipaa:'compliance'};
-   const controls=[];
-   for(const [k,label] of Object.entries(A.labels)){
-    const tile=A.el('article',null,tiles);
-    tile.className='a60-access-card';
-    tile.dataset.section=tone[k];
-    const title=A.el('h5',label,tile);
-    if(k==='hipaa'||k==='malpractice')A.el('span',k==='hipaa'?'US$50':'US$250',title).className='a60-access-fee';
-    const state=A.el('span',null,tile);
-    state.className='a60-access-state';
-    const button=A.el('button',null,tile);
-    button.type='button';
-    button.onclick=async()=>{
-     if(controls.some(row=>row.busy))return;
-     const action=controls.find(row=>row.key===k);
-     const enabled=!data.permissions[k];
-     if(!enabled&&!confirm('Disable '+label+' for this student and permanently clear its portal history?'))return;
-     action.busy=true;
-     status.textContent=(enabled?'Enabling ':'Disabling ')+label+'…';
-     paint();
-     try{
-      data=enabled?await A.rpc('set_permission',{s:id,k,enabled:true}):
-        await A.rpc('disable_and_reset',{s:id,k});
-      if(Boolean(data.permissions[k])!==enabled)throw Error('The saved permission could not be confirmed. Select the student again.');
-      status.textContent=label+(enabled?' enabled.':' disabled and history cleared.');
-      if(!enabled)await sync(false);
-     }catch(error){status.textContent=error.message;}
-     finally{action.busy=false;paint();}
-    };
-    button.classList.add('a60-access-toggle');
-    controls.push({key:k,state,button,busy:false});
-   }
-   const status=A.el('p',null,panel);
-   status.className='a60-access-feedback';status.setAttribute('role','status');
-   const preview=A.el('a','View student portal',panel);
-   preview.className='a60-link';preview.target='_blank';preview.rel='noopener';
+   if(!list.children.length)A.el('td','No matching students.',A.el('tr',null,list)).colSpan=3;
+  }
+  search.oninput=drawStudents;
+  drawStudents();
+ }
+ function openStudentAccess(id){
+  if(!student(id))return;
+  modal(name(id)+' · Access Management',dialog=>{
+   dialog.classList.add('sms-student-access-dialog');
+   const preview=A.el('a','View Student Portal',dialog);
+   preview.className='sms-access-preview';
+   preview.target='_blank';preview.rel='noopener';
    preview.href='student-login.html?admin_view='+encodeURIComponent(id);
-   function paint(){
-    const busy=controls.some(row=>row.busy);
-    for(const {key,state,button} of controls){
-     const enabled=Boolean(data.permissions[key]);
-     const eligible=A.paymentEligible(data,key);
-     const requirement=A.applicationFeeItems.includes(key)?'Application fee verification required':'Both visa fees must be verified';
-     state.textContent=eligible?(enabled?'Enabled':'Disabled'):requirement;
-     state.dataset.enabled=String(enabled&&eligible);
-     button.textContent=enabled?'Disable':'Enable';
-     button.dataset.action=enabled?'disable':'enable';
-     button.setAttribute('aria-label',button.textContent+' '+A.labels[key]);
-     button.disabled=busy||(!enabled&&!eligible);
-    }
+   void renderStudentAccess(A.el('div',null,dialog),id);
+  });
+ }
+ window.smsOpenStudentAccess=openStudentAccess;
+ async function renderStudentAccess(panel,id){
+  panel.replaceChildren();
+  const loading=A.el('p','Checking visa payments and permissions…',panel);
+  loading.setAttribute('role','status');
+  let data;
+  try{data=await A.rpc('state',{s:id});}
+  catch(error){
+   if(panel.isConnected){
+    loading.textContent=error.message;
+    A.button(panel,'Retry loading permissions',()=>renderStudentAccess(panel,id));
    }
-   paint();
-  };
+   return;
+  }
+  if(!panel.isConnected)return;
+  loading.remove();
+  const payments=data.visa_payments||{};
+  const paymentSummary=A.el('div',null,panel);paymentSummary.className='a60-access-payments';
+  for(const [key,label] of [['visa_application','Visa Application Fee'],['visa_appointment','Visa Appointment Fee']]){
+   const payment=A.el('div',null,paymentSummary);
+   payment.dataset.verified=String(Boolean(payments[key]));
+   A.el('strong',label,payment);
+   A.el('span',payments[key]?'Verified':'Awaiting verification',payment);
+  }
+  A.el('p','The verified visa application fee lets you enable the USCE Form, Ghana Card, Passport Photograph, and Passport Bio-data Page. The other payment-gated sections require both visa fees to be verified.',panel);
+  const tiles=A.el('div',null,panel);tiles.className='a60-access-grid';
+  const status=A.el('p',null,panel);status.className='a60-access-feedback';status.setAttribute('role','status');
+  const tone={form:'documentation',photo:'documentation',ghanacard:'documentation',passport:'documentation',letter:'documentation',
+   electives:'electives',rotations:'rotations',interview:'interview',vaccinations:'vaccinations',malpractice:'compliance',hipaa:'compliance'};
+  const {electives:electivesLabel,...otherLabels}=A.labels;
+  const labels={rotations:'Rotation Options & Fees',electives:electivesLabel+' Documents',...otherLabels};
+  const controls=[];
+  let rotation=null,rotationMessage='Loading access…',busy=false;
+  for(const [key,label] of Object.entries(labels)){
+   const tile=A.el('article',null,tiles);tile.className='a60-access-card';tile.dataset.section=tone[key];
+   const title=A.el('h5',label,tile);
+   if(key==='hipaa'||key==='malpractice')A.el('span',key==='hipaa'?'US$50':'US$250',title).className='a60-access-fee';
+   const state=A.el('span',null,tile);state.className='a60-access-state';
+   const button=A.el('button',null,tile);button.type='button';button.className='a60-access-toggle';
+   button.onclick=async()=>{
+    if(busy||button.disabled)return;
+    const isRotation=key==='rotations';
+    const enabled=!(isRotation?rotation.enabled:data.permissions[key]);
+    const clearsHistory=!enabled&&!isRotation&&key!=='electives';
+    if(clearsHistory&&!confirm('Disable '+label+' for this student and permanently clear its portal history?'))return;
+    busy=true;
+    status.textContent=(enabled?'Enabling ':'Disabling ')+label+'…';
+    paint();
+    try{
+     if(isRotation){
+      const {error}=await client.rpc('sms_set_rotation_access',{target:id,show_options:enabled});
+      if(error)throw error;
+      rotation.enabled=enabled;
+     }else{
+      data=clearsHistory?await A.rpc('disable_and_reset',{s:id,k:key}):
+       await A.rpc('set_permission',{s:id,k:key,enabled});
+      if(Boolean(data.permissions[key])!==enabled)throw Error('The saved permission could not be confirmed. Reopen Access Management.');
+      if(clearsHistory)await sync(false);
+     }
+     status.textContent=label+(enabled?' enabled.':clearsHistory?' disabled and history cleared.':' disabled.');
+    }catch(error){status.textContent=error.message;}
+    finally{busy=false;paint();}
+   };
+   controls.push({key,label,state,button});
+  }
+  function paint(){
+   for(const {key,label,state,button} of controls){
+    const isRotation=key==='rotations';
+    const enabled=Boolean(isRotation?rotation?.enabled:data.permissions[key]);
+    const eligible=isRotation?Boolean(rotation?.options.length):A.paymentEligible(data,key);
+    const requirement=isRotation?(rotation?'Save rotation options in Clinical Slots Center first':rotationMessage):
+     A.applicationFeeItems.includes(key)?'Application fee verification required':'Both visa fees must be verified';
+    state.textContent=eligible?(enabled?'Enabled':'Disabled'):requirement;
+    state.dataset.enabled=String(enabled&&eligible);
+    button.textContent=enabled?'Disable':'Enable';
+    button.dataset.action=enabled?'disable':'enable';
+    button.setAttribute('aria-label',button.textContent+' '+label);
+    button.disabled=busy||(!enabled&&!eligible);
+   }
+  }
+  paint();
+  try{
+   const {data:settings,error}=await client.rpc('sms_admin_rotation_options',{target:id});
+   if(error)throw error;
+   rotation=settings;
+  }catch(error){rotationMessage=error.message||'Could not load rotation access.';}
+  paint();
  }
  function previewForm(){
   modal('USCE Form preview',d=>{

@@ -1793,8 +1793,8 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    menu.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');
    render(key);
    window.scrollTo(0,0);
-   if(smsPreview||(key==='rotations'&&!itemAllowed(state,'electives')))return;
    if(key==='documentation')showDocumentationDeadline();
+   if(smsPreview||(key==='rotations'&&!itemAllowed(state,'electives')))return;
    try{
     const sections=key==='compliance'?complianceKeys.filter(k=>state.permissions[k]===true):[key==='rotations'?'electives':key];
     await Promise.all(sections.map(k=>A.rpc('seen_section',{s:student,k})));
