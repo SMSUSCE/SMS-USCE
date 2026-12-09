@@ -1344,6 +1344,9 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
 .a60-alert,.a60-new{background:#fff0d8!important;color:#873b00!important}
 .a60-new{font-size:11px;font-weight:bold;border-radius:20px;padding:3px 7px;margin-inline-start:6px;white-space:nowrap}
 .a60-dialog{width:min(680px,94vw);max-height:90dvh;overflow:auto;border:1px solid #c7d4e3;border-radius:10px;color:#233247;padding:20px;background:#fff}
+.a60-form-confirmation{box-sizing:border-box}
+.a60-form-confirmation-actions{position:sticky;top:0;margin:-20px -20px 1rem;padding:14px 20px;background:white;border-bottom:1px solid #c7d4e3;z-index:1}
+.a60-form-confirmation-actions h2{margin:0 0 .4rem}
 .a60-dialog::backdrop{background:#13284ca0}
 .a60-panel label,.a60-dialog label{display:block;margin:8px 0;color:#233247}
 .a60-panel input:not([type=checkbox]),.a60-panel select,.a60-panel textarea,.a60-dialog input:not([type=checkbox]),.a60-dialog select,.a60-dialog textarea{display:block;width:min(100%,590px);margin-top:4px;padding:8px;border:1px solid #a9b9ca;border-radius:4px;background:white;color:#233247}
@@ -1603,7 +1606,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   button.type='button';
   button.onclick=async () => {
    button.disabled=true;
-   const host=button.closest('.a60-panel, .a60-dialog, .a60-session-editor');
+   const host=button.closest('[data-a60-action-scope], .a60-panel, .a60-dialog, .a60-session-editor');
    const feedback=host?.querySelector('.a60-feedback');
    if(feedback) feedback.textContent='';
    try { await action(); }
@@ -1744,7 +1747,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
  const documentationKeys=['form','photo','ghanacard','passport','letter'];
  const complianceKeys=['malpractice','hipaa'];
  const menuLabel=key=>A.sections[key].toUpperCase();
- let state=null,student=null,active=null,busy=false;
+ let state=null,student=null,active=null,refreshTask=null;
  const informationLink=menu.querySelector('[data-sms-go="information"]');
  const informationFees=[...dash.querySelectorAll('[data-info-usd]')];
  let informationLoad=null;
@@ -1775,8 +1778,8 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   warning.setAttribute('aria-labelledby','sms-doc-deadline-title');
   A.el('h2','⚠ Personal Documentation deadline',warning).id='sms-doc-deadline-title';
   A.el('p','All students must submit all required documents by:',warning);
-  A.el('strong','Wednesday, December 9, 2026 at 11:59 p.m. Ghana time',warning);
-  A.el('p','Wednesday, December 9, 2026 at 6:59 p.m. New York time (EST)',warning);
+  A.el('strong','Thursday, December 10, 2026 at 11:59 p.m. Ghana time',warning);
+  A.el('p','Thursday, December 10, 2026 at 6:59 p.m. New York time (EST)',warning);
   A.el('p','⚠ If you miss this deadline, your application process for this cycle will be discontinued. You will have to wait until the next visa application cycle.',warning);
   A.button(warning,'Continue to Personal Documentation',()=>warning.close());
   warning.addEventListener('close',()=>warning.remove(),{once:true});
@@ -1826,8 +1829,18 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   return itemAllowed(state,k);
  }
  async function refresh(redraw){
-  if(busy||!client||dash.classList.contains('hidden')||!window.activeStudent)return;
-  const id=String(window.activeStudent.id); busy=true;
+  if(!client||dash.classList.contains('hidden')||!window.activeStudent)return;
+  if(refreshTask){
+   if(!redraw)return refreshTask;
+   await refreshTask;
+   return refresh(true);
+  }
+  const task=readStudentState(redraw);
+  refreshTask=task;
+  try{await task;}finally{if(refreshTask===task)refreshTask=null;}
+ }
+ async function readStudentState(redraw){
+  const id=String(window.activeStudent.id);
   try{
    const [next,rotations]=await Promise.all([
     A.rpc('state',{s:id}),
@@ -1857,7 +1870,6 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    if(active&&(redraw||permissionsChanged||previousRows!==sectionRows()||
       (active==='rotations'&&JSON.stringify(previousState?.rotationOptions)!==JSON.stringify(state.rotationOptions))))render(active);
   }catch(error){if(active){const p=panels[active].querySelector('.a60-feedback');if(p)p.textContent=error.message;}}
-  finally{busy=false;}
  }
  const row=k=>state?.rows.find(r=>r.kind===k);
  async function change(k,action,payload){if(smsPreview)return;await A.change(student,k,action,payload);await refresh(true);}
@@ -1913,15 +1925,57 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    inputs.forEach(input=>input.disabled=true);
    return;
   }
-  A.button(editor,'Save draft',()=>change('form','save',{answers:inputs.map(x=>x.value)}));
-  A.button(editor,'Review and submit',async()=>{
+  const actions=A.el('div',null,editor);
+  actions.dataset.a60ActionScope='';
+  const feedback=A.feedback(actions);
+  const saveDraft=A.button(actions,'Save draft',async()=>{
+   review.disabled=true;
+   try{await change('form','save',{answers:inputs.map(x=>x.value)});}
+   finally{review.disabled=false;}
+  });
+  const review=A.button(actions,'Review and submit',()=>{
+   if(saveDraft.disabled)return;
    const answers=inputs.map(x=>x.value.trim());
-   if(r.payload.fields.some((f,i)=>f.required&&!answers[i]))throw Error('Complete all required fields.');
-   const dialog=A.el('dialog',null,document.body);dialog.className='a60-dialog';
-   A.el('h2','Review your USCE Form',dialog);A.feedback(dialog);
-   for(const [i,f] of r.payload.fields.entries()){A.el('strong',f.label,dialog);A.el('p',answers[i]||'—',dialog);}
-   A.button(dialog,'Back to editing',()=>dialog.close());
-   A.button(dialog,'Confirm submission',async()=>{await change('form','submit',{answers});dialog.close();});
+   const missing=r.payload.fields.findIndex((field,index)=>field.required&&!answers[index]);
+   if(missing!==-1){
+    const input=inputs[missing];
+    const message='Answer question '+(missing+1)+' before submitting.';
+    feedback.textContent=message;
+    input.setCustomValidity(message);
+    input.addEventListener('input',()=>input.setCustomValidity(''),{once:true});
+    input.focus();
+    input.reportValidity();
+    return;
+   }
+   const dialog=A.el('dialog',null,document.body);dialog.className='a60-dialog a60-form-confirmation';
+   dialog.setAttribute('aria-label','Review your USCE Form');
+   const toolbar=A.el('header',null,dialog);toolbar.className='a60-form-confirmation-actions';
+   A.el('h2','Review your USCE Form',toolbar);
+   const status=A.feedback(toolbar);
+   const back=A.button(toolbar,'Back to editing',()=>dialog.close());
+   let sending=false;
+   A.button(toolbar,'Confirm submission',async()=>{
+    if(sending)return;
+    sending=true;
+    back.disabled=true;
+    status.textContent='Submitting your USCE Form…';
+    try{
+     const owner=student;
+     await A.change(owner,'form','submit',{answers});
+     await refreshTask;
+     if(student===owner&&state){
+      state.rows=state.rows.map(item=>item.kind==='form'&&item.status!=='submitted'
+       ? {...item,status:'submitted',payload:{...item.payload,submitted_at:null}} : item);
+      formOpen=false;
+      if(active==='documentation')render(active);
+     }
+     dialog.close();
+     await refresh(true);
+    }finally{sending=false;back.disabled=false;}
+   });
+   dialog.addEventListener('cancel',event=>{if(sending)event.preventDefault();});
+   const preview=A.el('div',null,dialog);
+   for(const [i,f] of r.payload.fields.entries()){A.el('strong',(i+1)+'. '+f.label,preview);A.el('p',answers[i]||'—',preview);}
    dialog.onclose=()=>dialog.remove();
    dialog.showModal();
   });

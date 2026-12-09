@@ -630,6 +630,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 .a60-alert,.a60-new{background:#fff0d8!important;color:#873b00!important}
 .a60-new{font-size:11px;font-weight:bold;border-radius:20px;padding:3px 7px;margin-inline-start:6px;white-space:nowrap}
 .a60-dialog{width:min(680px,94vw);max-height:90dvh;overflow:auto;border:1px solid #c7d4e3;border-radius:10px;color:#233247;padding:20px;background:#fff}
+.a60-rejected-status{color:#8a3028;font-weight:700}
 .a60-dialog::backdrop{background:#13284ca0}
 .a60-panel label,.a60-dialog label{display:block;margin:8px 0;color:#233247}
 .a60-panel input:not([type=checkbox]),.a60-panel select,.a60-panel textarea,.a60-dialog input:not([type=checkbox]),.a60-dialog select,.a60-dialog textarea{display:block;width:min(100%,590px);margin-top:4px;padding:8px;border:1px solid #a9b9ca;border-radius:4px;background:white;color:#233247}
@@ -1119,7 +1120,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  const centers={access:'Access Management',documentation:'Student Documentation Centre',
   electives:'Clinical Slots Center',interview:'Interview Session Management',
   vaccinations:'Vaccination Management',compliance:'Clinical Compliance Center'};
- let rows=[],tab=null,busy=false,kindFilter='',studentFilter='',lastRead=0,legacyPending=null,refreshList=null,rowVersion='';
+ let rows=[],tab=null,syncTask=null,kindFilter='',studentFilter='',lastRead=0,legacyPending=null,refreshList=null,rowVersion='';
  const awaiting=r=>['submitted','under_review'].includes(r.status);
  const paidKinds=['interview','malpractice','hipaa'];
  function student(id){return records.find(r=>String(r.id)===id);}
@@ -1174,8 +1175,17 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   return picker;
  }
  async function sync(render=false){
-  if(busy||!client||dashboard.classList.contains('hidden'))return;
-  busy=true;
+  if(!client||dashboard.classList.contains('hidden'))return;
+  if(syncTask){
+   if(!render)return syncTask;
+   await syncTask;
+   return sync(true);
+  }
+  const task=readWorkspace(render);
+  syncTask=task;
+  try{await task;}finally{if(syncTask===task)syncTask=null;}
+ }
+ async function readWorkspace(render){
   try{
    const data=await A.rpc('state',{s:null});
    root.querySelector('.a60-feedback').textContent='';
@@ -1191,7 +1201,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    await cleanResetFiles();
   }catch(error){
    root.querySelector('.a60-feedback').textContent=error.message;
-  }finally{busy=false;}
+  }
  }
  async function cleanResetFiles(){
   if(!client.storage||dashboard.classList.contains('hidden'))return;
@@ -1301,6 +1311,13 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  }
  async function save(d,s,k,action,p={},slot=''){
   await A.change(s,k,action,p,slot);
+  if(action==='review'&&p.status==='resubmission'&&identityDocuments.includes(k)){
+   await syncTask;
+   rows=rows.map(row=>row.student===s&&row.kind===k&&(row.item||'')===slot
+    ? {...row,status:'resubmission',payload:{...row.payload,note:p.note}} : row);
+   updateSectionBadges();
+   refreshList?.();
+  }
   d.close();
   await sync(true);
  }
@@ -1610,11 +1627,17 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    A.el('dd',answer==null||answer===''?'—':String(answer),row);
   });
  }
+ const identityDocuments=['photo','ghanacard','passport'];
+ const documentRejected=r=>r.status==='resubmission'&&identityDocuments.includes(r.kind);
+ function reviewStatus(r,host){
+  const status=A.el('p',documentRejected(r)?'Rejected · Awaiting resubmission':A.status(r),host);
+  if(documentRejected(r))status.className='a60-rejected-status';
+ }
  function details(r){
   if(r.kind==='electives'){electives(r);return;}
   modal(name(r.student)+' · '+A.labels[r.kind],d=>{
    const checks=[];
-   A.el('p',A.status(r),d);
+   reviewStatus(r,d);
    if(r.kind==='photo'&&r.path){
     const imageCard=A.card(d,'Submitted passport photograph');
     imageCard.className+=' a60-passport-file';
@@ -1640,14 +1663,14 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     const controls=A.el('div',null);
     if(r.kind==='form')A.el('p','Flag individual questions below, then select Request resubmission.',controls);
     const note=A.form(controls,'Review note','textarea',r.payload.note);
-    const resubmissionLabel=['photo','ghanacard','passport'].includes(r.kind)
+    const resubmissionLabel=identityDocuments.includes(r.kind)
      ? 'Reject and request replacement' : 'Request resubmission';
     for(const [status,label] of [['under_review','Mark under review'],['approved','Approve'],['resubmission',resubmissionLabel]]){
      A.button(controls,label,()=>{
       const payload={status,note:note.value};
       if(r.kind==='form'&&status==='resubmission')
        payload.correction_questions=checks.filter(([,input])=>input.checked).map(([question])=>question);
-      return save(d,r.student,r.kind,'review',payload);
+      return save(d,r.student,r.kind,'review',payload,r.item||'');
      });
     }
     if(r.kind==='form')d.insertBefore(controls,d.querySelector('.a60-answer-review'));
@@ -1796,12 +1819,12 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    });
    for(const r of matches){
     const label=name(r.student)+' · '+(r.payload.title||A.labels[r.kind])+' · '+A.status(r);
-    if(r.kind==='photo'&&r.path){
-     const photo=A.card(list,name(r.student));
-     photo.classList.add('a60-passport-file');
-     A.el('p',A.status(r),photo);
-     A.links(photo,'passport photograph',r.path);
-     A.button(photo,'Review submission',()=>details(r));
+    if(identityDocuments.includes(r.kind)){
+     const card=A.card(list,name(r.student));
+     if(r.kind==='photo')card.classList.add('a60-passport-file');
+     reviewStatus(r,card);
+     if(r.kind==='photo'&&r.path)A.links(card,'passport photograph',r.path);
+     A.button(card,'Review submission',()=>details(r));
     }else if(r.kind==='interview'){
      const booked=Object.values(r.payload.sessions||{}).filter(session=>session.chosen).length||(r.payload.meeting_at?1:0);
      A.button(list,label+(booked?' · '+booked+' of 4 times selected':''),()=>details(r));
