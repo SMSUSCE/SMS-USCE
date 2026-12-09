@@ -871,7 +871,7 @@ function smsVisaBalance(type,attempt){
  return window.smsVisaInstallments?.[type+':'+Number(attempt||1)];
 }
 function openPayment(type,attempt=1){
- if(smsPreview||!window.activeStudent||smsPaymentSending)return;
+ if(!window.activeStudent||smsPaymentSending)return;
  const elective=type==='elective_placement';
  const balance=smsVisaBalance(type,attempt);
  if(!elective&&(!balance||!balance.remaining))return;
@@ -895,6 +895,10 @@ function openPayment(type,attempt=1){
  $('sms-payer-help').textContent=elective?'Enter the payer name or registration ID.':
   'Enter the transaction reference for this transfer from your MoMo receipt.';
  $('submitpayment').hidden=false;
+ if(smsPreview){
+  for(const field of $('smsreceipt').querySelectorAll('input:not([type="hidden"]),textarea'))field.readOnly=true;
+  $('paymentfeedback').textContent='Read-only student preview.';
+ }
  $('paymentmodal').classList.remove('hidden');
  $('paymentmodal').querySelector('.modal-box').scrollTop=0;
  void smsLoadPaymentQuote();
@@ -1014,7 +1018,7 @@ async function smsLoadPaymentQuote(){
   if(!amount.value||amount.value===smsSuggestedAmount)amount.value=payable.toFixed(2);
   smsSuggestedAmount=payable.toFixed(2);
   copy.hidden=false;
-  $('submitpayment').disabled=false;
+  $('submitpayment').disabled=smsPreview;
  }catch{
   if(!isCurrent())return;
   meta.textContent='Could not load the current total.';
@@ -1077,10 +1081,11 @@ function loadPayments(force=false){
  if(!student)return Promise.resolve();
  const receipts=smsPortalRead('receipts',owner=>receiptList(owner.id,$('sms-official-receipts'),owner),force);
  const payments=smsPortalRead('payments',async owner=>{
-  const [result,duplicates,installments]=await Promise.all([
+  const [result,duplicates,installments,previewNotes]=await Promise.all([
    smsPreview?{data:smsSnapshot.payments}:client.from('portal_payment_submissions').select('id,payment_type,visa_attempt,amount,currency,transaction_reference,review_status,created_at,admin_note,notes').eq('student_id',owner.id).order('created_at',{ascending:false}).limit(500),
-   smsPreview?null:client.rpc('sms_a60_payment_duplicates',{s:String(owner.id)}),
-   client.rpc('sms_student_visa_installments',{s:String(owner.id)})
+   client.rpc('sms_a60_payment_duplicates',{s:String(owner.id)}),
+   client.rpc('sms_student_visa_installments',{s:String(owner.id)}),
+   smsPreview?client.from('portal_payment_submissions').select('id,notes').eq('student_id',owner.id).order('created_at',{ascending:false}).limit(500):null
   ]);
   if(!smsPortalIsCurrent(owner))return false;
   if(result.error){
@@ -1088,7 +1093,9 @@ function loadPayments(force=false){
    return false;
   }
   const hidden=new Set([...(duplicates?.data?.dismissed||[]),...(duplicates?.data?.groups||[]).flatMap(group=>group.slice(1))]);
-  window.smsStudentPayments=(result.data||[]).filter(row=>!hidden.has(String(row.id)));
+  const notesById=new Map((previewNotes?.data||[]).map(({id,notes})=>[id,notes]));
+  window.smsStudentPayments=(result.data||[]).filter(row=>!hidden.has(String(row.id)))
+   .map(row=>notesById.has(row.id)?{...row,notes:notesById.get(row.id)}:row);
   if(!installments.error){
    window.smsVisaInstallments=installments.data;
    if(window.activeProgress)smsRenderMilestones(window.activeProgress);
@@ -1259,7 +1266,7 @@ html{background:#f5f7fa!important}body{background:#f5f7fa!important;color:#23324
 #dashboard #milestones .milestone.is-complete,#dashboard #milestones .milestone.is-complete.is-action{background:rgba(215,239,222,.85)!important;background-image:none!important}
 #dashboard #milestones .milestone.is-payment-action{background:rgba(255,226,185,.85)!important;background-image:none!important}
 </style>
-<style>.sms-preview-banner{display:none}.sms-admin-preview .sms-preview-banner{display:flex;position:sticky;top:0;z-index:9999;background:#102b50;color:white;padding:12px 18px;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}.sms-preview-banner a{color:white;text-decoration:underline}.sms-admin-preview [data-sms-payment],.sms-admin-preview #sms-concern-form,.sms-admin-preview [data-sms-read],.sms-admin-preview [data-sms-archive],.sms-admin-preview #sms-notices-archive-toggle,.sms-admin-preview #sms-change-password-link,.sms-admin-preview #sms-password-dialog,.sms-admin-preview #sms-side-logout,.sms-admin-preview #logout{display:none!important}</style><div class="sms-preview-banner" id="sms-preview-banner"><strong>ADMINISTRATOR VIEW — <span id="sms-preview-name"></span> · Read only</strong><a href="admin.html">Return to Admin Dashboard / Switch Student</a></div><script>document.body.prepend(document.getElementById('sms-preview-banner'));if(smsPreview){document.addEventListener('submit',e=>{if(e.target.id!=='login'){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('click',e=>{if(e.target.closest('#sms-change-password-link,#sms-password-submit,#sms-side-logout,#logout,[data-sms-read],[data-sms-archive],[data-sms-payment],#forgot')){e.preventDefault();e.stopImmediatePropagation()}},true)}</script><dialog id="sms-message-dialog" aria-labelledby="sms-message-heading"><header><h2 id="sms-message-heading"></h2><button type="button" id="sms-message-close">Close ×</button></header><div id="sms-message-content"></div><footer id="sms-message-actions"></footer></dialog><script>
+<style>.sms-preview-banner{display:none}.sms-admin-preview .sms-preview-banner{display:flex;position:sticky;top:0;z-index:9999;background:#102b50;color:white;padding:12px 18px;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}.sms-preview-banner a{color:white;text-decoration:underline}.sms-admin-preview #sms-concern-form,.sms-admin-preview [data-sms-read],.sms-admin-preview [data-sms-archive],.sms-admin-preview #sms-notices-archive-toggle,.sms-admin-preview #sms-change-password-link,.sms-admin-preview #sms-password-dialog,.sms-admin-preview #sms-side-logout,.sms-admin-preview #logout{display:none!important}</style><div class="sms-preview-banner" id="sms-preview-banner"><strong>ADMINISTRATOR VIEW — <span id="sms-preview-name"></span> · Read only</strong><a href="admin.html">Return to Admin Dashboard / Switch Student</a></div><script>document.body.prepend(document.getElementById('sms-preview-banner'));if(smsPreview){document.addEventListener('submit',e=>{if(e.target.id!=='login'){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('click',e=>{if(e.target.closest('#sms-change-password-link,#sms-password-submit,#sms-side-logout,#logout,[data-sms-read],[data-sms-archive],#forgot')){e.preventDefault();e.stopImmediatePropagation()}},true)}</script><dialog id="sms-message-dialog" aria-labelledby="sms-message-heading"><header><h2 id="sms-message-heading"></h2><button type="button" id="sms-message-close">Close ×</button></header><div id="sms-message-content"></div><footer id="sms-message-actions"></footer></dialog><script>
 (()=>{const d=document.getElementById('sms-message-dialog'),h=document.getElementById('sms-message-heading'),c=document.getElementById('sms-message-content'),a=document.getElementById('sms-message-actions');let origin=null,noticeVersion=null;const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b};function open(title,source){if(d.open)return false;origin=source;noticeVersion=source.parentElement?.dataset.noticeVersion||null;h.textContent=title;c.replaceChildren();a.replaceChildren();c.className='';d.classList.toggle('sms-announcement',source.matches('#notices details > summary'));d.showModal();return true}document.getElementById('sms-message-close').onclick=()=>d.close();d.addEventListener('close',()=>{c.replaceChildren();a.replaceChildren();if(origin?.isConnected){origin.dataset.smsReturning='1';origin.focus({preventScroll:true});delete origin.dataset.smsReturning}origin=null;noticeVersion=null});
 document.addEventListener('sms-notices-refreshed',()=>{
  if(d.open&&noticeVersion&&!window.smsNotices.some(n=>smsNoticeArchiveKey(n)===noticeVersion))d.close();
@@ -1527,6 +1534,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
 #dashboard #editor #save{background:#654c91!important;border-color:#654c91!important;color:#fff!important}
 .a60-passport-file{padding:14px 16px;background:#e7f4ef;border:1px solid #b4d9c9;border-inline-start:4px solid #4c947c;border-radius:12px}
 .a60-passport-file h3,.a60-passport-file .a60-link{color:#184c3e}
+.a60-document-rejection{padding:10px 12px;background:#fff2f1;border-inline-start:4px solid #ac4d47;color:#732d27;border-radius:6px}
 .a60-photo-guidance{padding:10px 12px;background:#fff1d8;border-inline-start:4px solid #ab7528;color:#65420f;border-radius:6px}
 .a60-interview-help{padding:10px 12px;border-radius:8px;color:#643b4d;background:#faedf1}
 #submitpayment[hidden]{display:none!important}
@@ -1719,10 +1727,14 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    return input;
   });
  };
- A.receipt=(host,r)=>A.button(host,'Download QR receipt',async()=>{
-  const pdf=await smsReceiptPDF(r);
-  if(pdf)smsMobileReceiptSave(pdf,r);
- });
+ A.receipt=(host,r)=>{
+  const button=A.button(host,'Download QR receipt',async()=>{
+   const pdf=await smsReceiptPDF(r);
+   if(pdf)smsMobileReceiptSave(pdf,r);
+  });
+  button.dataset.documentNavigation='';
+  return button;
+ };
 })();
 </script><script>(() => {
  const A=window.smsAgenda;
@@ -1914,10 +1926,15 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
  function documentUpload(host,k){
   const c=A.card(host,A.labels[k]),r=row(k);
   A.el('p',A.status(r),c);
+  const documentNames={photo:'passport photograph',ghanacard:'Ghana Card',passport:'passport bio-data page'};
+  if(r?.status==='resubmission'&&documentNames[k]){
+   A.el('p','Your '+documentNames[k]+' was rejected because it does not meet the submission requirements. Please upload a corrected copy.',c)
+    .className='a60-document-rejection';
+  }
   if(r?.payload.note)A.el('p',r.payload.note,c);
   if(r&&!['requested','draft','resubmission'].includes(r.status))return;
   if(k==='passport')A.el('p','Upload the passport page with your photograph and personal details.',c);
-  if(k==='photo')A.el('p','Use the U.S. passport photo size, 2 × 2 inches (51 × 51 mm), with a plain white background.',c).className='a60-photo-guidance';
+  if(k==='photo')A.el('p','Please upload a photo that meets U.S. passport photo size requirements and has a plain white background.',c).className='a60-photo-guidance';
   const accept=k==='photo'?'image/png,image/jpeg':k==='letter'?'application/pdf':'application/pdf,image/png,image/jpeg';
   const f=A.file(c,k==='ghanacard'?'Front of Ghana Card':'Choose file',accept);
   const back=k==='ghanacard'?A.file(c,'Back of Ghana Card',accept):null;
@@ -2021,11 +2038,12 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
      }catch{
       if(version!==quoteVersion)return;
       meta.textContent='Could not load the current total in Ghana cedis.';
-      retry.hidden=smsPreview;
+      retry.hidden=false;
      }
     })().finally(()=>{if(version===quoteVersion)pendingQuote=null;});
     return pendingQuote;
    }
+   for(const button of [retry,toCedis,toDollars])button.dataset.documentNavigation='';
    retry.onclick=loadQuote;
    copy.onclick=()=>smsPaymentCopy(copy,price.toFixed(2));
    toCedis.onclick=()=>{
