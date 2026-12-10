@@ -1322,7 +1322,18 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   await sync(true);
  }
  function rotationOptions(host,id){
-  const states=["Ohio", "Michigan", "Indiana", "Missouri", "Kansas", "Iowa", "Wisconsin", "Kentucky", "West Virginia", "Tennessee", "Alabama", "Arkansas", "Oklahoma", "Pennsylvania", "New York", "Nebraska", "Louisiana", "Mississippi", "South Carolina", "Minnesota"];
+  const states=[
+   'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado',
+   'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho',
+   'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana',
+   'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi',
+   'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey',
+   'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma',
+   'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee',
+   'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia',
+   'Wisconsin', 'Wyoming'
+  ];
+  const fees=[1800, 1900, 2000, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000];
   const specialties=["Internal Medicine", "General Surgery", "Obstetrics & Gynecology", "Paediatrics", "Gastroenterology", "Plastic Surgery", "Hematology / Oncology", "Cardiology", "Pulmonology", "Neurosurgery", "Pathology", "Radiology", "Dermatology"];
   const section=A.el('section',null,host);
   A.el('p','Choose up to five states. Add one row for each specialty and its rotation fee. Use Access Management to control what the student sees.',section);
@@ -1342,8 +1353,12 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      row.className='row sms-rotation-admin-row';
      const state=A.pick(row,'State',[['','Select a state'],...states.map(x=>[x,x])],option.state);
      const specialty=A.pick(row,'Specialty',[['','Select a specialty'],...specialties.map(x=>[x,x])],option.specialty);
-     const fee=A.form(row,'Rotation fee (USD)','number',option.fee_usd);
-     fee.min='0.01';fee.max='999999.99';fee.step='0.01';
+     const amounts=[['','Select a fee'],...fees.map(amount=>[amount,'$'+amount.toLocaleString('en-US')])];
+     const savedFee=Number(option.fee_usd);
+     if(savedFee>0&&!fees.includes(savedFee)){
+      amounts.push([savedFee,'$'+savedFee.toLocaleString('en-US')+' (saved fee)']);
+     }
+     const fee=A.pick(row,'Rotation fee (USD)',amounts,option.fee_usd);
      const field={state,specialty,fee};
      fields.push(field);
      A.button(row,'Remove option',()=>{fields.splice(fields.indexOf(field),1);row.remove();});
@@ -1355,7 +1370,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      if(saving)return;
      feedback.textContent='';
      const options=fields.map(({state,specialty,fee})=>{
-      if(!state.value||!specialty.value||!fee.value||!fee.checkValidity())throw Error('Enter a state, specialty, and valid fee for each option.');
+      if(!state.value||!specialty.value||!fee.value)throw Error('Select a state, specialty, and fee for each option.');
       return {state:state.value,specialty:specialty.value,fee_usd:Number(fee.value)};
      });
      if(new Set(options.map(x=>x.state)).size>5)throw Error('Choose no more than five states.');
