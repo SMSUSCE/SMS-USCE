@@ -1005,6 +1005,22 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    button.setAttribute('aria-label',button.textContent+' '+A.visaKinds[kind]);
   }
  };
+
+ A.policyEnabled=async target=>{
+  const {data,error}=await client.rpc('sms_policy_allowed',{target});
+  if(error)throw error;
+  return data===true;
+ };
+ A.policyDownload=async target=>{
+  const {data,error}=await client.rpc('sms_policy_pdf',{target});
+  if(error)throw error;
+  if(!data)throw Error('PDF unavailable.');
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),x=>x.charCodeAt(0))],{type:'application/pdf'}));
+  link.download='SMS-USCE-Clinical-Policy.pdf';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+ };
  A.feedback=parent=>{
   const p=A.el('p',null,parent);
   p.className='a60-feedback';
@@ -1368,10 +1384,10 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  let selectedRotation='',refreshRoster=null;
  function accessRoster(host,picker,visa){
   const box=A.el('div',null,host);
-  box.style.cssText='margin:14px 0;padding:12px;background:#f4f8fa;border:1px solid #d8e3eb;border-radius:10px';
+  box.style.cssText='box-sizing:border-box;min-width:0;max-width:100%;margin:14px 0;padding:12px;background:#f4f8fa;border:1px solid #d8e3eb;border-radius:10px';
   const title=A.el('strong','Students with access',box);
   const list=A.el('div','Loading…',box);
-  list.style.cssText='display:grid;gap:6px;margin-top:8px;max-height:235px;overflow:auto';
+  list.style.cssText='display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;gap:6px;margin-top:8px;max-height:235px;overflow-y:auto;overflow-x:hidden;min-width:0;overflow-wrap:anywhere;touch-action:pan-y pinch-zoom';
   let version=0;
   async function refreshNames(){
    const token=++version;
@@ -1390,9 +1406,10 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
       if(!student(id))throw Error('Refresh the student list first.');
       picker.choose(id);
      });
-     b.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:left;gap:4px;width:100%';
+     b.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:left;gap:4px 10px;width:100%;box-sizing:border-box;min-width:0;height:auto;margin:0;white-space:normal;overflow-wrap:anywhere';
      A.el('strong',name(id)+' · '+(student(id)?.registration_number||id),b);
      A.el('small',label,b);
+     for(const part of b.children)part.style.cssText='min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere';
     }
    }catch(e){
     if(token!==version)return;
@@ -1420,6 +1437,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    3100, 3200, 3300, 3400, 3500, 3600, 3700, 3800, 3900, 4000];
   const specialties=["Internal Medicine", "General Surgery", "Obstetrics & Gynecology", "Paediatrics", "Gastroenterology", "Plastic Surgery", "Hematology / Oncology", "Cardiology", "Pulmonology", "Neurosurgery", "Pathology", "Radiology", "Dermatology"];
   const section=A.el('section',null,host);
+  policySwitch(section,id);
   A.el('p','Saving keeps current access unless you choose to enable it.',section);
   const feedback=A.feedback(section);
   const editor=A.el('div',null,section);
@@ -1528,6 +1546,31 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      if(error)throw error;
      enabled=data===true;refreshRoster?.();
     }else enabled=await A.visaEnabled(id);
+    status.dataset.enabled=String(enabled);
+    status.textContent=enabled?'Enabled':'Disabled';
+    button.textContent=enabled?'Disable':'Enable';
+    button.dataset.action=enabled?'disable':'enable';
+   }catch(error){
+    enabled=undefined;status.textContent='Access unavailable. '+error.message;button.textContent='Retry';
+   }finally{button.disabled=false;}
+  }
+  button.onclick=()=>apply(enabled!==undefined);
+  await apply(false);
+ }
+ async function policySwitch(parent,id){
+  const tile=A.el('article',null,parent);tile.className='a60-access-card';tile.dataset.section='electives';
+  A.el('h5','Clinical T&Cs · Student PDF download',tile);
+  const status=A.el('span','Checking access…',tile);status.className='a60-access-state';status.setAttribute('role','status');
+  const button=A.el('button',null,tile);button.type='button';button.className='a60-access-toggle';button.disabled=true;
+  let enabled;
+  async function apply(change){
+   button.disabled=true;
+   try{
+    if(change){
+     const {data,error}=await client.rpc('sms_set_policy_download',{target:id,allow_access:!enabled});
+     if(error)throw error;
+     enabled=data===true;
+    }else enabled=await A.policyEnabled(id);
     status.dataset.enabled=String(enabled);
     status.textContent=enabled?'Enabled':'Disabled';
     button.textContent=enabled?'Disable':'Enable';
@@ -1661,7 +1704,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    };
    controls.push({key,label,state,button});
   }
-  visaAccess(tiles,id);
+  visaAccess(tiles,id);policySwitch(tiles,id);
   function paint(){
    for(const {key,label,state,button} of controls){
     const isRotation=key==='rotations';
@@ -1954,6 +1997,8 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   }
   let documentsHost=body;
   if(tab==='electives'){
+   A.button(body,'Download Terms & Conditions (PDF)',()=>A.policyDownload(null));
+   A.el('p','Select a student to manage their PDF download permission.',body);
    const columns=A.el('div',null,body);
    columns.className='sms-clinical-columns';
    const optionsHost=A.el('section',null,columns);
