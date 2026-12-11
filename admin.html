@@ -720,6 +720,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
 #dashboard .a60-admin .a60-workspace-body button[aria-pressed=true]{
  background:var(--section-strong)!important;color:white!important;border-color:var(--section-strong)!important
 }
+:is(.a60-admin,.sms-student-access-dialog) [data-section=visa]{--section-fill:#dff3fa;--section-ink:#164761;--section-line:#8dc4d9;--section-strong:#175979}
 .a60-access-grid,.a60-access-payments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
 .a60-access-payments>div{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:12px 14px;border:1px solid #ecd1b5;background:#fff3e6;color:#773d1d;border-radius:11px}
 .a60-access-payments>div[data-verified=true]{background:#e9f5ee;color:#175541;border-color:#afd3c3}
@@ -968,6 +969,42 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   };
  };
  A.links=(parent,label,path)=>{A.link(parent,'View '+label,path);A.link(parent,'Download '+label,path,true);};
+ A.visaKinds={fee:'Confirmation Page',amentum:'Amentum Reference',ds160:'DS-160 Page',schedule:'Visa Appointment Schedule Letter'};
+ A.visaBucket=()=>client.storage.from('sms-visa-documents');
+ A.visaEnabled=async target=>{
+  const {data,error}=await client.rpc('sms_visa_visible',{target});
+  if(error)throw error;
+  return data===true;
+ };
+ A.visaFiles=async id=>{
+  const {data,error}=await A.visaBucket().list(id);
+  if(error)throw error;
+  return new Map(data.map(file=>[file.name,file]));
+ };
+ A.visaTypes={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'};
+ A.visaLinks=(parent,id,kind)=>{
+  for(const view of [true,false]){
+   const button=A.button(parent,view?'View':'Download',async()=>{
+    const tab=view?window.open('about:blank','_blank'):null;
+    if(tab)tab.opener=null;
+    try{
+     const {data,error}=await A.visaBucket().download(id+'/'+kind);
+     if(error)throw Error('Document unavailable. Refresh and try again.');
+     const ext=A.visaTypes[data.type.split(';')[0]];
+     if(!ext)throw Error('Unsupported file type.');
+     const url=URL.createObjectURL(data);
+     setTimeout(()=>URL.revokeObjectURL(url),120000);
+     if(tab)tab.location.replace(url);
+     else{
+      const a=document.createElement('a');
+      a.href=url;a.download=A.visaKinds[kind]+'.'+ext;a.click();
+     }
+    }catch(error){tab?.close();throw error;}
+   });
+   button.dataset.documentNavigation='';
+   button.setAttribute('aria-label',button.textContent+' '+A.visaKinds[kind]);
+  }
+ };
  A.feedback=parent=>{
   const p=A.el('p',null,parent);
   p.className='a60-feedback';
@@ -1117,7 +1154,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  const navigation=A.el('nav',null,root);navigation.className='a60-section-grid';
  navigation.setAttribute('aria-label','Program management sections');
  const body=A.el('section',null,root);body.className='a60-workspace-body';body.hidden=true;
- const centers={access:'Access Management',documentation:'Student Documentation Centre',
+ const centers={access:'Access Management',documentation:'Student Documentation Centre',visa:'Visa Application Documents',
   electives:'Clinical Slots Center',interview:'Interview Session Management',
   vaccinations:'Vaccination Management',compliance:'Clinical Compliance Center'};
  let rows=[],tab=null,syncTask=null,kindFilter='',studentFilter='',lastRead=0,legacyPending=null,refreshList=null,rowVersion='';
@@ -1410,6 +1447,77 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   search.oninput=drawStudents;
   drawStudents();
  }
+ async function visaAccess(parent,id){
+  const tile=A.el('article',null,parent);tile.className='a60-access-card';tile.dataset.section='visa';
+  A.el('h5','Visa Application Documents',tile);
+  const status=A.el('span','Checking access…',tile);status.className='a60-access-state';status.setAttribute('role','status');
+  const button=A.el('button',null,tile);button.type='button';button.className='a60-access-toggle';button.disabled=true;
+  let enabled;
+  async function apply(change){
+   button.disabled=true;
+   try{
+    if(change){
+     const {data,error}=await client.rpc('sms_visa_set_access',{target:id,allow_access:!enabled});
+     if(error)throw error;
+     enabled=data===true;
+    }else enabled=await A.visaEnabled(id);
+    status.dataset.enabled=String(enabled);
+    status.textContent=enabled?'Enabled':'Disabled';
+    button.textContent=enabled?'Disable':'Enable';
+    button.dataset.action=enabled?'disable':'enable';
+   }catch(error){
+    enabled=undefined;status.textContent='Access unavailable. '+error.message;button.textContent='Retry';
+   }finally{button.disabled=false;}
+  }
+  button.onclick=()=>apply(enabled!==undefined);
+  await apply(false);
+ }
+ function visaDocuments(host){
+  const picker=selectStudent(host);
+  const area=A.el('div',null,host);
+  picker.onchange=async()=>{
+   area.replaceChildren();
+   const id=picker.value;
+   if(!id)return;
+   const panel=A.el('div',null,area);
+   A.el('h4',name(id),panel);
+   visaAccess(panel,id);
+   A.el('p','Save files before enabling access. While access is enabled, saved files are immediately visible to this student.',panel);
+   const message=A.feedback(panel);message.textContent='Loading documents…';
+   let files;
+   try{files=await A.visaFiles(id);}catch(error){message.textContent=error.message;return;}
+   message.textContent='PDF, JPG or PNG · Up to 10 MB per document';
+   const grid=A.el('div',null,panel);grid.className='a60-access-grid';
+   for(const [kind,title] of Object.entries(A.visaKinds)){
+    const card=A.card(grid,title);card.style.minWidth='0';
+    const info=A.el('div',null,card);
+    function show(saved){
+     info.replaceChildren();
+     A.el('p',saved?'Saved':'No file saved',info);
+     if(saved)A.visaLinks(info,id,kind);
+    }
+    let saved=files.has(kind);
+    show(saved);
+    const input=A.file(card,'Choose file',Object.keys(A.visaTypes).join(','));
+    input.style.maxWidth='100%';
+    const result=A.feedback(card);
+    const save=A.button(card,saved?'Replace document':'Upload and save',async()=>{
+     const file=input.files[0];
+     if(!file||!A.visaTypes[file.type]||!file.size||file.size>10485760){
+      result.textContent='Choose a PDF, JPG or PNG up to 10 MB.';return;
+     }
+     if(saved&&!confirm('Replace '+title+' for '+name(id)+'?'))return;
+     input.disabled=true;result.textContent='Saving…';
+     try{
+      const {error}=await A.visaBucket().upload(id+'/'+kind,file,{upsert:saved,cacheControl:'0',contentType:file.type});
+      if(error)throw error;
+      saved=true;show(true);input.value='';save.textContent='Replace document';result.textContent='Saved successfully.';
+     }catch(error){result.textContent='Upload failed. '+error.message;}
+     finally{input.disabled=false;}
+    });
+   }
+  };
+ }
  function openStudentAccess(id){
   if(!student(id))return;
   modal(name(id)+' · Access Management',dialog=>{
@@ -1485,6 +1593,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    };
    controls.push({key,label,state,button});
   }
+  visaAccess(tiles,id);
   function paint(){
    for(const {key,label,state,button} of controls){
     const isRotation=key==='rotations';
@@ -1768,6 +1877,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  async function draw(){
   refreshList=null;body.replaceChildren();body.hidden=false;A.el('h3',centers[tab],body);
   if(tab==='access'){access(body);return;}
+  if(tab==='visa'){visaDocuments(body);return;}
   const kinds={documentation:['form','photo','ghanacard','passport','letter'],electives:['electives'],interview:['interview'],
    vaccinations:['vaccinations'],compliance:['malpractice','hipaa']}[tab];
   if(tab==='documentation'){

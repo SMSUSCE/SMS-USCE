@@ -1599,7 +1599,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   : state?.eligible===true;
  A.labels = {form:'USCE Form', photo:'Passport Photograph', ghanacard:'Ghana Card', passport:'Passport Bio-data Page', letter:'Letter of Intention', electives:'Electives',
   interview:'Book Interview Sessions', vaccinations:'Vaccinations', malpractice:'Malpractice Fees', hipaa:'HIPAA Fees'};
- A.sections = {rotations:'Clinical Slots Center', documentation:'Personal Documentation', interview:'Book Interview Sessions',
+ A.sections = {rotations:'Clinical Slots Center', documentation:'Personal Documentation', visa:'Visa Application Documents', interview:'Book Interview Sessions',
   vaccinations:'Vaccinations', compliance:'Clinical Compliance Center'};
  A.complianceDescriptions={
   malpractice:'Malpractice insurance provides liability coverage for claims arising from clinical care, which helps protect you during a U.S. placement.',
@@ -1714,6 +1714,42 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   };
  };
  A.links=(parent,label,path)=>{A.link(parent,'View '+label,path);A.link(parent,'Download '+label,path,true);};
+ A.visaKinds={fee:'Confirmation Page',amentum:'Amentum Reference',ds160:'DS-160 Page',schedule:'Visa Appointment Schedule Letter'};
+ A.visaBucket=()=>client.storage.from('sms-visa-documents');
+ A.visaEnabled=async target=>{
+  const {data,error}=await client.rpc('sms_visa_visible',{target});
+  if(error)throw error;
+  return data===true;
+ };
+ A.visaFiles=async id=>{
+  const {data,error}=await A.visaBucket().list(id);
+  if(error)throw error;
+  return new Map(data.map(file=>[file.name,file]));
+ };
+ A.visaTypes={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'};
+ A.visaLinks=(parent,id,kind)=>{
+  for(const view of [true,false]){
+   const button=A.button(parent,view?'View':'Download',async()=>{
+    const tab=view?window.open('about:blank','_blank'):null;
+    if(tab)tab.opener=null;
+    try{
+     const {data,error}=await A.visaBucket().download(id+'/'+kind);
+     if(error)throw Error('Document unavailable. Refresh and try again.');
+     const ext=A.visaTypes[data.type.split(';')[0]];
+     if(!ext)throw Error('Unsupported file type.');
+     const url=URL.createObjectURL(data);
+     setTimeout(()=>URL.revokeObjectURL(url),120000);
+     if(tab)tab.location.replace(url);
+     else{
+      const a=document.createElement('a');
+      a.href=url;a.download=A.visaKinds[kind]+'.'+ext;a.click();
+     }
+    }catch(error){tab?.close();throw error;}
+   });
+   button.dataset.documentNavigation='';
+   button.setAttribute('aria-label',button.textContent+' '+A.visaKinds[kind]);
+  }
+ };
  A.feedback=parent=>{
   const p=A.el('p',null,parent);
   p.className='a60-feedback';
@@ -1864,7 +1900,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    window.scrollTo(0,0);
    if(key==='documentation')showDocumentationDeadline();
    if(key==='rotations')showClinicalNotice();
-   if(smsPreview||(key==='rotations'&&!itemAllowed(state,'electives')))return;
+   if(smsPreview||key==='visa'||(key==='rotations'&&!itemAllowed(state,'electives')))return;
    try{
     const sections=key==='compliance'?complianceKeys.filter(k=>state.permissions[k]===true):[key==='rotations'?'electives':key];
     await Promise.all(sections.map(k=>A.rpc('seen_section',{s:student,k})));
@@ -1878,6 +1914,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   return A.paymentEligible(snapshot,key)&&snapshot.permissions?.[key]===true;
  }
  function allowed(k){
+  if(k==='visa')return state?.visaEnabled===true;
   if(k==='rotations')return Boolean(state?.rotationOptions?.length)||itemAllowed(state,'electives');
   if(k==='documentation')return documentationKeys.some(key=>itemAllowed(state,key));
   if(k==='compliance')return complianceKeys.some(key=>itemAllowed(state,key));
@@ -1897,10 +1934,12 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
  async function readStudentState(redraw){
   const id=String(window.activeStudent.id);
   try{
-   const [next,rotations]=await Promise.all([
+   const [next,rotations,visaEnabled]=await Promise.all([
     A.rpc('state',{s:id}),
-    client.rpc('sms_student_rotation_options',{target:id}).then(({data,error})=>error?[]:data||[],()=>[])
+    client.rpc('sms_student_rotation_options',{target:id}).then(({data,error})=>error?[]:data||[],()=>[]),
+    A.visaEnabled(id).catch(()=>false)
    ]);
+   next.visaEnabled=visaEnabled;
    next.rotationOptions=rotations;
    if(dash.classList.contains('hidden')||String(window.activeStudent?.id)!==id)return;
    const previousState=state;
@@ -2314,6 +2353,18 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
      A.links(card,r.payload.title,r.path);
     }
    }
+  }else if(k==='visa'){
+   const grid=A.el('div',null,host);grid.className='a60-documentation-grid';
+   const loading=A.el('p','Loading documents…',grid);
+   const id=student;
+   A.visaFiles(id).then(files=>{
+    if(!grid.isConnected||student!==id||!allowed('visa'))return;
+    grid.replaceChildren();
+    for(const [kind,title] of Object.entries(A.visaKinds)){
+     if(files.has(kind))A.visaLinks(A.card(grid,title),id,kind);
+    }
+    if(!grid.childElementCount)A.el('p','No documents available yet.',grid);
+   }).catch(()=>{loading.textContent='Unable to load documents. Please refresh.';});
   }else if(k==='documentation'){
    const documents=A.el('div',null,host);
    documents.className='a60-documentation-grid';
