@@ -1017,7 +1017,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   if(!data)throw Error('PDF unavailable.');
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),x=>x.charCodeAt(0))],{type:'application/pdf'}));
-  link.download=clinical?'SMS-USCE-Clinical-Rotation-Terms.pdf':'SMS-USCE-Conduct-Policy.pdf';
+  link.download=clinical?'SMS-USCE-Clinical-Rotation-USMLE.pdf':'SMS-USCE-Full-Terms-USMLE.pdf';
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
  };
