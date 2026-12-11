@@ -1011,13 +1011,13 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   if(error)throw error;
   return data===true;
  };
- A.policyDownload=async target=>{
-  const {data,error}=await client.rpc('sms_policy_pdf',{target});
+ A.policyDownload=async (target,clinical=false)=>{
+  const {data,error}=await client.rpc(clinical?'sms_rotation_policy_pdf':'sms_policy_pdf',{target});
   if(error)throw error;
   if(!data)throw Error('PDF unavailable.');
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),x=>x.charCodeAt(0))],{type:'application/pdf'}));
-  link.download='SMS-USCE-Clinical-Policy.pdf';
+  link.download=clinical?'SMS-USCE-Clinical-Rotation-Terms.pdf':'SMS-USCE-Conduct-Policy.pdf';
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
  };
@@ -1559,7 +1559,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  }
  async function policySwitch(parent,id){
   const tile=A.el('article',null,parent);tile.className='a60-access-card';tile.dataset.section='electives';
-  A.el('h5','Clinical T&Cs · Student PDF download',tile);
+  A.el('h5','Both policies · Student PDF downloads',tile);
   const status=A.el('span','Checking access…',tile);status.className='a60-access-state';status.setAttribute('role','status');
   const button=A.el('button',null,tile);button.type='button';button.className='a60-access-toggle';button.disabled=true;
   let enabled;
@@ -1997,7 +1997,8 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   }
   let documentsHost=body;
   if(tab==='electives'){
-   A.button(body,'Download Terms & Conditions (PDF)',()=>A.policyDownload(null));
+   A.button(body,'Download full T&Cs (PDF)',()=>A.policyDownload(null));
+   A.button(body,'Download clinical rotation terms (PDF)',()=>A.policyDownload(null,true));
    A.el('p','Select a student to manage their PDF download permission.',body);
    const columns=A.el('div',null,body);
    columns.className='sms-clinical-columns';
