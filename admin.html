@@ -1200,6 +1200,12 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    suggestions.hidden=!q||!matches.length;
    status.textContent=q&&!matches.length?(records.length?'No registered students match. Try another name, email or registration ID.':'Registered students could not be loaded. Refresh the admin dashboard.'): '';
   }
+  picker.choose=id=>{
+   search.value='';
+   render();
+   picker.value=id;
+   picker.dispatchEvent(new Event('change',{bubbles:true}));
+  };
   search.oninput=render;
   search.onkeydown=event=>{
    if(event.key==='Enter'&&suggestions.childElementCount===1&&!suggestions.hidden){
@@ -1287,7 +1293,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  function updateSectionBadges(){
   for(const [key,,count] of centerButtons)setCount(count,pendingCount(submissionKinds[key]||[]));
  }
- A.button(header,'Refresh',()=>sync(false)).className='a60-refresh';
+ A.button(header,'Refresh',()=>{refreshRoster?.();return sync(false);}).className='a60-refresh';
  window.smsAgendaDuplicateDialog=(id,dialog)=>{
   const group=(window.smsLegacyPaymentGroups||[]).find(ids=>ids.includes(String(id)));
   if(!group)return false;
@@ -1358,6 +1364,46 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   d.close();
   await sync(true);
  }
+ const drafts=new Map();
+ let selectedRotation='',refreshRoster=null;
+ function accessRoster(host,picker,visa){
+  const box=A.el('div',null,host);
+  box.style.cssText='margin:14px 0;padding:12px;background:#f4f8fa;border:1px solid #d8e3eb;border-radius:10px';
+  const title=A.el('strong','Students with access',box);
+  const list=A.el('div','Loading…',box);
+  list.style.cssText='display:grid;gap:6px;margin-top:8px;max-height:235px;overflow:auto';
+  let version=0;
+  async function refreshNames(){
+   const token=++version;
+   try{
+    const {data,error}=await client.rpc('sms_admin_access_list');
+    if(error)throw error;
+    if(token!==version||!box.isConnected)return;
+    const entries=data.filter(x=>visa?x.visa:x.rotation||x.documents).sort((a,b)=>name(a.id).localeCompare(name(b.id)));
+    title.textContent='Students with access ('+entries.length+')';
+    list.replaceChildren();
+    if(!entries.length)A.el('span','No students have access yet.',list);
+    for(const entry of entries){
+     const id=entry.id;
+     const label=visa?'Visa documents':[entry.rotation?'Rotation fees':'',entry.documents?'Electives documents':''].filter(Boolean).join(' + ');
+     const b=A.button(list,'',()=>{
+      if(!student(id))throw Error('Refresh the student list first.');
+      picker.choose(id);
+     });
+     b.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:left;gap:4px;width:100%';
+     A.el('strong',name(id)+' · '+(student(id)?.registration_number||id),b);
+     A.el('small',label,b);
+    }
+   }catch(e){
+    if(token!==version)return;
+    title.textContent='Students with access';
+    list.textContent='Could not load access. ';
+    A.button(list,'Retry',refreshNames);
+   }
+  }
+  refreshRoster=refreshNames;
+  refreshNames();
+ }
  function rotationOptions(host,id){
   const states=[
    'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado',
@@ -1374,7 +1420,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    3100, 3200, 3300, 3400, 3500, 3600, 3700, 3800, 3900, 4000];
   const specialties=["Internal Medicine", "General Surgery", "Obstetrics & Gynecology", "Paediatrics", "Gastroenterology", "Plastic Surgery", "Hematology / Oncology", "Cardiology", "Pulmonology", "Neurosurgery", "Pathology", "Radiology", "Dermatology"];
   const section=A.el('section',null,host);
-  A.el('p','Choose up to five states. Add one row for each specialty and its rotation fee. Use Access Management to control what the student sees.',section);
+  A.el('p','Choose up to five different states. Add as many slots as needed in each state, including the same specialty. Saving keeps current access unless you choose to enable it.',section);
   const feedback=A.feedback(section);
   const editor=A.el('div',null,section);
   let saving=false;
@@ -1383,7 +1429,8 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    try{
     const {data,error}=await client.rpc('sms_admin_rotation_options',{target:id});
     if(error)throw error;
-    feedback.textContent='';
+    if(!editor.isConnected)return;
+    feedback.textContent=data.enabled?'Rotation access enabled':'Rotation access disabled';
     const rows=A.el('div',null,editor);
     const fields=[];
     function add(option={}){
@@ -1399,27 +1446,52 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      const fee=A.pick(row,'Rotation fee (USD)',amounts,option.fee_usd);
      const field={state,specialty,fee};
      fields.push(field);
-     A.button(row,'Remove option',()=>{fields.splice(fields.indexOf(field),1);row.remove();});
-    }
-    A.button(editor,'Add rotation option',()=>add());
-    for(const option of data.options)add(option);
-    if(!data.options.length)add();
-    A.button(editor,'Save rotation options',async()=>{
-     if(saving)return;
-     feedback.textContent='';
-     const options=fields.map(({state,specialty,fee})=>{
-      if(!state.value||!specialty.value||!fee.value)throw Error('Select a state, specialty, and fee for each option.');
-      return {state:state.value,specialty:specialty.value,fee_usd:Number(fee.value)};
+     A.button(row,'Add another slot in this state',()=>{
+      if(!state.value){state.focus();result.textContent='Select a state first.';return;}
+      add({state:state.value});remember();fields.at(-1).specialty.focus();
      });
-     if(new Set(options.map(x=>x.state)).size>5)throw Error('Choose no more than five states.');
+     A.button(row,'Remove option',()=>{fields.splice(fields.indexOf(field),1);row.remove();remember();});
+    }
+    const values=()=>fields.map(f=>({state:f.state.value,specialty:f.specialty.value,fee_usd:Number(f.fee.value)}));
+    function remember(){drafts.set(id,values());result.textContent='Unsaved changes';}
+    const initial=drafts.get(id)??data.options;
+    for(const option of initial)add(option);
+    if(!initial.length)add();
+    const result=A.feedback(editor);
+    if(drafts.has(id))result.textContent='Unsaved changes restored';
+    rows.addEventListener('change',remember);
+    A.button(editor,'Add rotation option',()=>{add();remember();});
+    const save=A.button(editor,'Save rotation options',()=>submit(false));
+    const publish=A.button(editor,'Save and enable access',()=>submit(true));
+    publish.hidden=data.enabled;
+    editor.append(result);
+    const comparable=items=>JSON.stringify(items.map(x=>[x.state,x.specialty,Number(x.fee_usd)]));
+    async function submit(enable){
+     if(saving)return;
      saving=true;
+     const options=values().filter(x=>x.state||x.specialty||x.fee_usd);
+     const controls=editor.querySelectorAll('button,select');
+     controls.forEach(c=>c.disabled=true);
+     result.textContent='Saving…';
      try{
-      const {data:enabled,error}=await client.rpc('sms_edit_rotation_options',{target:id,items:options});
+      if(!options.length||options.some(x=>!x.state||!x.specialty||!x.fee_usd))throw Error('Choose a state, specialty and fee for each rotation.');
+      if(new Set(options.map(x=>x.state)).size>5)throw Error('Choose no more than five states.');
+      const {data:saved,error}=await client.rpc('sms_admin_save_slots',{target:id,items:options,publish_now:enable});
       if(error)throw error;
-      feedback.textContent=enabled?'Saved. Access is enabled.':'Saved. Access is disabled.';
-     }catch(error){feedback.textContent=error.message;}
-     finally{saving=false;}
-    });
+      if(comparable(saved.options)!==comparable(options))throw Error('Saved choices could not be verified.');
+      if(saved.enabled){
+       const check=await client.rpc('sms_student_rotation_options',{target:id});
+       if(check.error||comparable(check.data||[])!==comparable(options))throw Error('Portal update could not be verified. Please retry.');
+      }
+      if(comparable(drafts.get(id)||[])===comparable(values()))drafts.delete(id);
+      publish.hidden=saved.enabled;
+      feedback.textContent=saved.enabled?'Rotation access enabled':'Rotation access disabled';
+      result.textContent=saved.enabled?'Saved and visible in the student portal.':'Saved privately. Select Save and enable access to publish.';
+      refreshRoster?.();
+     }catch(error){
+      result.textContent='Save not confirmed. '+error.message+' Your selections are still here.';
+     }finally{saving=false;controls.forEach(c=>c.disabled=false);}
+    }
    }catch(error){feedback.textContent=error.message;}
   })();
  }
@@ -1459,7 +1531,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     if(change){
      const {data,error}=await client.rpc('sms_visa_set_access',{target:id,allow_access:!enabled});
      if(error)throw error;
-     enabled=data===true;
+     enabled=data===true;refreshRoster?.();
     }else enabled=await A.visaEnabled(id);
     status.dataset.enabled=String(enabled);
     status.textContent=enabled?'Enabled':'Disabled';
@@ -1474,6 +1546,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  }
  function visaDocuments(host){
   const picker=selectStudent(host);
+  accessRoster(host,picker,true);
   const area=A.el('div',null,host);
   picker.onchange=async()=>{
    area.replaceChildren();
@@ -1875,7 +1948,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   });
  }
  async function draw(){
-  refreshList=null;body.replaceChildren();body.hidden=false;A.el('h3',centers[tab],body);
+  refreshRoster=null;refreshList=null;body.replaceChildren();body.hidden=false;A.el('h3',centers[tab],body);
   if(tab==='access'){access(body);return;}
   if(tab==='visa'){visaDocuments(body);return;}
   const kinds={documentation:['form','photo','ghanacard','passport','letter'],electives:['electives'],interview:['interview'],
@@ -1892,11 +1965,14 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    const card=A.card(optionsHost,'Clinical Rotation Options');
    card.classList.add('sms-clinical-slots');
    const studentPicker=selectStudent(card);
+   accessRoster(card,studentPicker,false);
    const configuration=A.el('div',null,card);
    studentPicker.onchange=()=>{
+    selectedRotation=studentPicker.value;
     configuration.replaceChildren();
     if(studentPicker.value)rotationOptions(configuration,studentPicker.value);
    };
+   if(selectedRotation&&student(selectedRotation))studentPicker.choose(selectedRotation);
    documentsHost=A.el('section',null,columns);
    A.el('h4','Electives Documents',documentsHost);
    A.button(documentsHost,'+ Upload Document',()=>electives());
@@ -1963,7 +2039,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   refreshList=drawRows;
  }
  new MutationObserver(()=>{
-  if(dashboard.classList.contains('hidden')){rows=[];lastRead=0;tab=null;refreshList=null;rowVersion='';body.replaceChildren();body.hidden=true;updateSectionBadges();for(const [,button] of centerButtons)button.setAttribute('aria-pressed','false');}
+  if(dashboard.classList.contains('hidden')){drafts.clear();selectedRotation='';refreshRoster=null;rows=[];lastRead=0;tab=null;refreshList=null;rowVersion='';body.replaceChildren();body.hidden=true;updateSectionBadges();for(const [,button] of centerButtons)button.setAttribute('aria-pressed','false');}
   else sync(false);
  }).observe(dashboard,{attributes:true,attributeFilter:['class']});
  setInterval(()=>{if(!document.hidden)sync(false);},20000);

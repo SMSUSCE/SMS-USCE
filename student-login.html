@@ -1899,7 +1899,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    render(key);
    window.scrollTo(0,0);
    if(key==='documentation')showDocumentationDeadline();
-   if(key==='rotations')showClinicalNotice();
+   if(key==='rotations'){showClinicalNotice();void refresh(false);}
    if(smsPreview||key==='visa'||(key==='rotations'&&!itemAllowed(state,'electives')))return;
    try{
     const sections=key==='compliance'?complianceKeys.filter(k=>state.permissions[k]===true):[key==='rotations'?'electives':key];
@@ -2290,12 +2290,12 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
     for(const [location,options] of groups){
      A.el('h4',location,feePanel);
      const list=A.el('dl',null,feePanel);list.className='sms-fee-schedule sms-rotation-fees';
-     for(const option of options){
+     for(const [slotIndex,option] of options.entries()){
       const card=A.el('div',null,list);
       const hue=hues[i]??(i*137.508)%360;
       i++;
       card.style.setProperty('--rotation-hue',hue);
-      A.el('dt',option.specialty,card);
+      A.el('dt',options.length>1?'Slot '+(slotIndex+1)+' · '+option.specialty:option.specialty,card);
       const price=A.el('dd',null,card);
       const trigger=A.el('button',null,price);
       trigger.type='button';
