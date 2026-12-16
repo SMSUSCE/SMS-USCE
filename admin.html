@@ -1471,6 +1471,49 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     const initial=drafts.get(id)??data.options;
     for(const option of initial)add(option);
     if(!initial.length)add();
+    const approval=A.card(editor,'Clinical Slot Approval');
+    const approvalFeedback=A.feedback(approval);
+    let savedSettings=data;
+    function renderApproval(){
+     approval.replaceChildren();
+     A.el('h4','Clinical Slot Approval',approval);
+     if(!savedSettings.options.length){
+      A.el('p','Save the rotation options before approving a slot.',approval);
+      return;
+     }
+     const choices=savedSettings.options.map((option,index)=>[String(index),
+      'Slot '+(index+1)+' · '+option.state+' · '+option.specialty+' · US$'+option.fee_usd]);
+     const selected=A.pick(approval,'Saved rotation option',[['','Choose a slot'],...choices],savedSettings.approved_slot_index??'');
+     if(savedSettings.approved_slot_index!=null){
+      A.el('p','Approved · '+choices[savedSettings.approved_slot_index][1],approval);
+      A.button(approval,'Clear approval',()=>recordApproval(null));
+     }
+     A.button(approval,'Mark as Approved',()=>{
+      if(selected.value==='')throw Error('Choose a saved rotation option.');
+      return recordApproval(Number(selected.value));
+     });
+     approval.append(approvalFeedback);
+    }
+    async function recordApproval(index){
+     if(saving)return;
+     saving=true;
+     const buttons=editor.querySelectorAll('button,select');
+     buttons.forEach(button=>button.disabled=true);
+     try{
+      const {data:updated,error}=await client.rpc('sms_admin_approve_rotation',{
+       target:id,slot_index:index,expected_option:index===null?null:savedSettings.options[index]
+      });
+      if(error)throw error;
+      savedSettings=updated;
+      renderApproval();
+      approvalFeedback.textContent=index===null?'Approval cleared.':'Approved slot is visible in the student portal.';
+      feedback.textContent=updated.enabled?'Rotation access enabled':'Rotation access disabled';
+      publish.hidden=updated.enabled;
+      refreshRoster?.();
+     }catch(error){approvalFeedback.textContent=error.message;}
+     finally{saving=false;buttons.forEach(button=>button.disabled=false);}
+    }
+    renderApproval();
     const result=A.feedback(editor);
     if(drafts.has(id))result.textContent='Unsaved changes restored';
     rows.addEventListener('change',remember);
@@ -1494,9 +1537,12 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
       if(comparable(saved.options)!==comparable(options))throw Error('Saved choices could not be verified.');
       if(saved.enabled){
        const check=await client.rpc('sms_student_rotation_options',{target:id});
-       if(check.error||comparable(check.data||[])!==comparable(options))throw Error('Portal update could not be verified. Please retry.');
+       const visibleOptions=saved.approved_slot_index==null?options:[options[saved.approved_slot_index]];
+       if(check.error||comparable(check.data||[])!==comparable(visibleOptions))throw Error('Portal update could not be verified. Please retry.');
       }
       if(comparable(drafts.get(id)||[])===comparable(values()))drafts.delete(id);
+      savedSettings=saved;
+      renderApproval();
       publish.hidden=saved.enabled;
       feedback.textContent=saved.enabled?'Rotation access enabled':'Rotation access disabled';
       result.textContent=saved.enabled?'Saved and visible in the student portal.':'Saved privately. Select Save and enable access to publish.';
@@ -1926,6 +1972,19 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     if(!receipt)throw Error('Receipt unavailable.');
     const pdf=await smsReceiptPDF(receipt);if(pdf)smsMobileReceiptSave(pdf,receipt);
    });
+   if(r.kind==='interview'){
+    const officerCard=A.card(d,'Interview Officer for All Four Sessions');
+    const officer=A.form(officerCard,'Officer name','text',r.payload.interview_officer||'');
+    officer.maxLength=120;
+    const officerFeedback=A.feedback(officerCard);
+    A.button(officerCard,'Save interview officer',async()=>{
+     const {data,error}=await client.rpc('sms_admin_set_interview_officer',{target:r.student,officer_name:officer.value});
+     if(error){officerFeedback.textContent=error.message;return;}
+     officer.value=data||'';
+     officerFeedback.textContent=data?'Interview officer saved.':'Interview officer cleared.';
+     await sync(false);
+    });
+   }
    if(r.kind==='interview'&&['verified','scheduled','completed'].includes(r.status)){
     const sessions=r.payload.sessions||{};
     for(let number=1;number<=4;number++){
