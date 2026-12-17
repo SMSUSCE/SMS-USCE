@@ -474,6 +474,20 @@ button,.btn{transition:filter .2s ease,transform .2s ease}button:hover,.btn:hove
   font-variant-numeric: tabular-nums;
 }
 .sms-fee-estimate { margin-top: 5px; font-size: .8rem; }
+.sms-exchange-rate-note {
+  display: inline;
+  margin-left: .32rem;
+  color: #5e6470;
+  font-size: .68rem;
+  font-weight: 500;
+  line-height: 1.25;
+  opacity: .92;
+}
+.sms-fee-schedule .sms-exchange-rate-note {
+  display: inline;
+  margin-top: 0;
+  font-size: .68rem;
+}
 .sms-fee-schedule small { display: block; margin-top: 8px; font-size: .78rem; }
 .sms-info-center .sms-fee-schedule .sms-payment-amount:not(:empty) {
   background: none;
@@ -1060,7 +1074,11 @@ async function smsLoadPaymentQuote(){
   const payable=smsMomoTotal(base*percent/100,rate);
   smsQuote={type,percent,base,rate,total:payable,asof:data.asof,expires:Date.now()+900000};
   total.textContent=smsPaymentAmount(payable);
-  meta.textContent='Includes the 1% MoMo allowance. Quote valid for 15 minutes.';
+  meta.replaceChildren(document.createTextNode('Includes the 1% MoMo allowance.'));
+  const exchangeNotice=document.createElement('small');
+  exchangeNotice.className='sms-exchange-rate-note';
+  exchangeNotice.textContent='Exchange Rate Notice: The displayed rate includes commercial bank conversion and international processing costs and may differ from the Google mid-market rate.';
+  meta.append(exchangeNotice,document.createTextNode(' Quote valid for 15 minutes.'));
   if(!amount.value||amount.value===smsSuggestedAmount)amount.value=payable.toFixed(2);
   smsSuggestedAmount=payable.toFixed(2);
   copy.hidden=false;
@@ -2286,7 +2304,11 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
       price=Math.round(fee*101*rate)/100;
       amountLabel.textContent='Total to pay';
       amount.textContent=smsPaymentAmount(price);
-      meta.textContent='Service fee US$'+fee+' · Includes the 1% MoMo allowance.';
+      meta.replaceChildren(document.createTextNode('Service fee US$'+fee+' · Includes the 1% MoMo allowance.'));
+      const exchangeNotice=document.createElement('small');
+      exchangeNotice.className='sms-exchange-rate-note';
+      exchangeNotice.textContent='Exchange Rate Notice: The displayed rate includes commercial bank conversion and international processing costs and may differ from the Google mid-market rate.';
+      meta.append(exchangeNotice);
       copy.hidden=false;
       paymentDetails.hidden=false;
       instructions.hidden=false;
@@ -2439,7 +2461,8 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
         if(error||!Number.isFinite(rate)||rate<=0)throw Error('Exchange rate unavailable.');
         equivalent.replaceChildren();
         A.el('strong',smsPaymentAmount(smsMomoTotal(option.fee_usd,rate)),equivalent).className='sms-fee-reference';
-        A.el('span','Includes 1% MoMo charge',equivalent);
+        const chargeLine=A.el('span','Includes 1% MoMo charge',equivalent);
+        A.el('small','Exchange Rate Notice: The displayed rate includes commercial bank conversion and international processing costs and may differ from the Google mid-market rate.',chargeLine).className='sms-exchange-rate-note';
        }catch{
         equivalent.textContent='Exchange rate unavailable. Close and reopen the cedi total to retry.';
        }finally{trigger.disabled=false;}
@@ -2709,6 +2732,14 @@ function smsRefreshVisibleMessages(){
 }
 setInterval(smsRefreshVisibleMessages,30000);
 document.addEventListener('visibilitychange',smsRefreshVisibleMessages);
+</script><script>
+document.querySelectorAll('.sms-fee-estimate').forEach(function(line){
+ if(line.querySelector('.sms-exchange-rate-note'))return;
+ const note=document.createElement('small');
+ note.className='sms-exchange-rate-note';
+ note.textContent='Exchange Rate Notice: The displayed rate includes commercial bank conversion and international processing costs and may differ from the Google mid-market rate.';
+ line.appendChild(note);
+});
 </script><style>
 .sms-rotation-fees>div {
  cursor:pointer;
