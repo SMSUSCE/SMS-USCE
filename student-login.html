@@ -830,17 +830,65 @@ const smsMaintenanceMessages={
  security_maintenance:'Access is temporarily paused while security improvements are being applied.',
  database_maintenance:'Access is temporarily unavailable while student records are being securely updated.'
 };
+let smsMaintenanceLocked=false;
+let smsMaintenancePollBusy=false;
+
+function smsApplyMaintenanceNotice(data){
+ $('sms-maintenance-message').textContent=
+  smsMaintenanceMessages[data?.reason]||smsMaintenanceMessages.transaction_errors;
+ smsMaintenanceLocked=true;
+ view('maintenance');
+}
+
 async function smsShowMaintenanceIfActive(){
  if(smsPreview)return false;
  const result=await client.rpc('sms_portal_maintenance_status');
- if(result.error||!result.data?.enabled)return false;
- $('sms-maintenance-message').textContent=smsMaintenanceMessages[result.data.reason]||smsMaintenanceMessages.transaction_errors;
- view('maintenance');
- return true;
+ // Keep an already-locked portal closed if the status service is temporarily unavailable.
+ if(result.error)return smsMaintenanceLocked;
+ if(result.data?.enabled){
+  smsApplyMaintenanceNotice(result.data);
+  return true;
+ }
+ smsMaintenanceLocked=false;
+ return false;
 }
-document.addEventListener('visibilitychange',smsRecordActivity);
+
+// Refresh already-open student tabs so the administrator's switch applies
+// without requiring students to sign out or reload their browser.
+async function smsPollMaintenance(){
+ if(smsPreview||!client||smsMaintenancePollBusy)return;
+ const maintenanceVisible=!$('maintenance').classList.contains('hidden');
+ const studentActive=Boolean(window.activeStudent);
+ if(!studentActive&&!maintenanceVisible)return;
+ smsMaintenancePollBusy=true;
+ try{
+  const result=await client.rpc('sms_portal_maintenance_status');
+  if(result.error||!result.data)return;
+  if(result.data.enabled){
+   if(!smsMaintenanceLocked||!maintenanceVisible)smsApplyMaintenanceNotice(result.data);
+   return;
+  }
+  if(smsMaintenanceLocked||maintenanceVisible){
+   smsMaintenanceLocked=false;
+   await load();
+  }
+ }catch(error){
+  console.warn('Maintenance status check failed:',error);
+ }finally{
+  smsMaintenancePollBusy=false;
+ }
+}
+
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'){
+  smsRecordActivity();
+  void smsPollMaintenance();
+ }
+});
 document.addEventListener('pointerdown',smsRecordActivity,{passive:true});
 document.addEventListener('keydown',smsRecordActivity);
+// Check every second while a student session is active.
+window.setInterval(()=>{void smsPollMaintenance()},1000);
 
 function scrollMilestones(dir){const el=$('milestones');el.scrollBy({left:dir*Math.min(el.clientWidth*.82,660),behavior:'smooth'})}
 function view(id){for(const x of ['auth','setup','maintenance','dashboard'])$(x).classList.toggle('hidden',x!==id)}
