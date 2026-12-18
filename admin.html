@@ -1720,6 +1720,23 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    preview.className='sms-access-preview';
    preview.target='_blank';preview.rel='noopener';
    preview.href='student-login.html?admin_view='+encodeURIComponent(id);
+   const deadlinePreview=A.button(dialog,'Preview Documentation Deadline Popup',()=>{
+    const started=new Date();
+    const deadline=new Date(started.getTime()+3*24*60*60*1000);
+    const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
+    const notice=document.createElement('dialog');
+    notice.className='a60-dialog sms-doc-deadline-warning';
+    notice.setAttribute('aria-labelledby','sms-admin-doc-deadline-title');
+    const kicker=document.createElement('div');kicker.className='sms-doc-warning-kicker';kicker.textContent='⚠️  IMPORTANT DOCUMENT SUBMISSION WARNING';notice.append(kicker);
+    const heading=document.createElement('h2');heading.id='sms-admin-doc-deadline-title';heading.textContent='Three-day submission deadline';notice.append(heading);
+    const message=document.createElement('p');message.textContent='You are required to complete and submit ALL required Personal Documentation within three (3) calendar days. Weekends are included.';notice.append(message);
+    const date=document.createElement('p');date.className='sms-doc-deadline-date';const strong=document.createElement('strong');strong.textContent='YOUR DEADLINE: ';date.append(strong,fmt(deadline)+' (Ghana time)');notice.append(date);
+    const late=document.createElement('p');late.textContent='Late or incomplete submissions may delay your application and placement process. Please review every requirement carefully before continuing.';notice.append(late);
+    const actions=document.createElement('div');actions.className='a60-dialog-actions';const close=document.createElement('button');close.type='button';close.textContent='Close preview';close.onclick=()=>notice.close();actions.append(close);notice.append(actions);
+    document.body.append(notice);notice.addEventListener('close',()=>notice.remove(),{once:true});notice.showModal();
+   });
+   deadlinePreview.className='sms-access-preview';
+   deadlinePreview.style.marginLeft='8px';
    void renderStudentAccess(A.el('div',null,dialog),id);
   });
  }
