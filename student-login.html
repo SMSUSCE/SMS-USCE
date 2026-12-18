@@ -2053,6 +2053,36 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    notice.showModal();
   });
  }
+ function confirmDocumentationDeadline(){
+  return new Promise(resolve=>{
+   if(smsPreview){resolve(true);return;}
+   const key='sms-usce-doc-deadline-v1:'+String(student||window.activeStudent?.id||'');
+   let saved=null;
+   try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
+   if(!saved||!saved.deadline){
+    const started=new Date();
+    const deadline=new Date(started.getTime()+3*24*60*60*1000);
+    saved={started:started.toISOString(),deadline:deadline.toISOString()};
+    try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}
+   }
+   const deadline=new Date(saved.deadline);
+   const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
+   const notice=A.el('dialog',null,document.body);
+   notice.className='a60-dialog sms-doc-deadline-warning';
+   notice.setAttribute('aria-labelledby','sms-doc-deadline-title');
+   A.el('div','⚠️  IMPORTANT DOCUMENT SUBMISSION WARNING',notice).className='sms-doc-warning-kicker';
+   A.el('h2','Three-day submission deadline',notice).id='sms-doc-deadline-title';
+   A.el('p','You are required to complete and submit ALL required Personal Documentation within three (3) calendar days. Weekends are included.',notice);
+   const date=A.el('p',null,notice);date.className='sms-doc-deadline-date';
+   A.el('strong','YOUR DEADLINE: ',date);date.append(fmt(deadline)+' (Ghana time)');
+   A.el('p','Late or incomplete submissions may delay your application and placement process. Please review every requirement carefully before continuing.',notice);
+   const actions=A.el('div',null,notice);actions.className='a60-dialog-actions';
+   const back=A.button(actions,'Go Back',()=>notice.close('back'));back.dataset.documentNavigation='';
+   const proceed=A.button(actions,'I Understand — Continue',()=>notice.close('continue'));proceed.dataset.documentNavigation='';proceed.autofocus=true;
+   notice.addEventListener('close',()=>{const ok=notice.returnValue==='continue';notice.remove();resolve(ok);},{once:true});
+   notice.showModal();
+  });
+ }
  function confirmInterviewBooking(){
   return new Promise(resolve=>{
    const notice=A.el('dialog',null,document.body);
@@ -2090,6 +2120,10 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   panels[key]=panel;
   link.onclick=async()=>{
    if(link.hidden)return;
+   if(key==='documentation'){
+    const documentationStudent=student;
+    if(!await confirmDocumentationDeadline()||link.hidden||student!==documentationStudent||!allowed(key))return;
+   }
    if(key==='interview'){
     const bookingStudent=student;
     if(!await confirmInterviewBooking()||link.hidden||student!==bookingStudent||!allowed(key))return;
@@ -2847,4 +2881,14 @@ document.querySelectorAll('.sms-fee-estimate').forEach(function(line){
   background-image:linear-gradient(108deg,currentColor 35%,hsl(var(--rotation-hue) 65% 42%) 48%,currentColor 63%),var(--sms-crystal-texture);
  }
 }
-</style></body></html>
+</style>
+<style id="sms-doc-deadline-warning-style">
+.sms-doc-deadline-warning{width:min( min(92vw, 620px), 620px);max-height:88vh;overflow-y:auto;border:0;border-left:6px solid #b66a13;border-radius:16px;padding:clamp(20px,4vw,32px);box-shadow:0 24px 80px #071b2b55;color:#203247}
+.sms-doc-deadline-warning::backdrop{background:rgba(8,20,34,.72)}
+.sms-doc-deadline-warning h2{margin:10px 0 14px;color:#183d60;font-size:clamp(1.35rem,3vw,1.8rem)}
+.sms-doc-warning-kicker{font-weight:800;letter-spacing:.04em;color:#98520b;font-size:.9rem}
+.sms-doc-deadline-date{background:#fff3dc;border:1px solid #e6bd79;border-radius:10px;padding:14px;font-weight:700;line-height:1.5}
+.sms-doc-deadline-warning .a60-dialog-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:20px}
+@media(max-width:600px){.sms-doc-deadline-warning{width:calc(100vw - 28px);max-width:none;margin:auto}.sms-doc-deadline-warning .a60-dialog-actions button{flex:1 1 100%}}
+</style>
+</body></html>
