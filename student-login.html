@@ -283,27 +283,37 @@ button,.btn{transition:filter .2s ease,transform .2s ease}button:hover,.btn:hove
 </style><style id="sms-announcement-full-message-scroll">
 /* The announcement dialog is a constrained flex column; only its message body scrolls. */
 #sms-message-dialog[open]{
-  display:flex !important; flex-direction:column !important;
+  display:grid !important;
+  grid-template-rows:auto minmax(0,1fr) auto !important;
   box-sizing:border-box !important; width:min(1100px,96vw) !important;
   height:90dvh !important; max-height:90dvh !important;
-  min-height:0 !important; overflow:hidden !important;
+  min-height:0 !important;
+  overflow:hidden !important;
 }
 #sms-message-dialog[open] > header,
-#sms-message-dialog[open] > footer{flex:0 0 auto !important; min-height:max-content !important;}
+#sms-message-dialog[open] > footer:not(:empty){
+  position:static !important; z-index:3 !important;
+  min-height:max-content !important;
+}
+#sms-message-dialog[open] > header{
+  border-bottom:1px solid #dce2e8 !important;
+}
+#sms-message-dialog[open] > footer:not(:empty){
+  border-top:1px solid #dce2e8 !important;
+}
 #sms-message-dialog[open] > #sms-message-content{
-  display:block !important; flex:1 1 0px !important;
+  display:block !important;
   box-sizing:border-box !important; width:100% !important;
   height:auto !important; min-height:0 !important; max-height:none !important;
-  overflow-y:auto !important; overflow-x:hidden !important;
+  overflow-y:scroll !important; overflow-x:hidden !important;
   overscroll-behavior:contain !important; touch-action:pan-y !important;
   -webkit-overflow-scrolling:touch !important; scrollbar-gutter:stable;
   white-space:pre-wrap !important; overflow-wrap:anywhere !important;
   padding:24px !important;
 }
-#sms-message-dialog[open] > #sms-message-content *{max-height:none;}
-#sms-message-dialog[open] > #sms-message-content p,
-#sms-message-dialog[open] > #sms-message-content div{overflow:visible !important;}
-#sms-message-dialog > header{position:relative;z-index:2;}
+#sms-message-content::-webkit-scrollbar{width:12px}
+#sms-message-content::-webkit-scrollbar-track{background:#eef2f6}
+#sms-message-content::-webkit-scrollbar-thumb{background:#607d98;border:3px solid #eef2f6;border-radius:8px}
 #sms-message-dialog > footer:empty{display:none !important;}
 @media(max-width:680px){
  #sms-message-dialog[open]{width:96vw !important;height:88dvh !important;max-height:88dvh !important;}
@@ -1365,15 +1375,13 @@ document.addEventListener('click',e=>{const summary=e.target.closest('#notices d
  const dialog=document.getElementById('sms-message-dialog');
  const content=document.getElementById('sms-message-content');
  if(!dialog||!content)return;
- const resetScroll=()=>requestAnimationFrame(()=>{content.scrollTop=0;content.focus({preventScroll:true})});
- new MutationObserver(()=>{if(dialog.open){content.style.flex='1 1 0px';content.style.minHeight='0';content.style.overflowY='auto';}}).observe(content,{childList:true,subtree:true,characterData:true});
  dialog.addEventListener('close',()=>{content.scrollTop=0});
- dialog.addEventListener('click',()=>{if(dialog.open&&content.scrollHeight>content.clientHeight)content.style.overflowY='auto'});
- content.addEventListener('wheel',event=>{
-  if(!dialog.open||content.scrollHeight<=content.clientHeight)return;
+ dialog.addEventListener('wheel',event=>{
+  if(!dialog.open)return;
   content.scrollTop+=event.deltaY;
- },{passive:true});
- content.addEventListener('keydown',event=>{
+  event.preventDefault();
+ },{passive:false});
+ dialog.addEventListener('keydown',event=>{
   const page=Math.max(120,content.clientHeight*.82);
   if(event.key==='PageDown'||event.key===' '){event.preventDefault();content.scrollTop+=page}
   else if(event.key==='PageUp'){event.preventDefault();content.scrollTop-=page}
@@ -2010,7 +2018,6 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
  }
  function confirmDocumentationDeadline(){
   return new Promise(resolve=>{
-   if(smsPreview){resolve(true);return;}
    const key='sms-usce-doc-deadline-v1:'+String(student||window.activeStudent?.id||'');
    let saved=null;
    try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}

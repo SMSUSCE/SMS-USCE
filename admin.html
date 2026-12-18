@@ -1712,6 +1712,24 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    }
   };
  }
+ function showAdminDocumentationDeadlinePreview(){
+  const existing=document.querySelector('dialog.sms-doc-deadline-warning[open]');
+  if(existing){existing.focus();return;}
+  const started=new Date();
+  const deadline=new Date(started.getTime()+3*24*60*60*1000);
+  const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
+  const notice=document.createElement('dialog');
+  notice.className='a60-dialog sms-doc-deadline-warning';
+  notice.setAttribute('aria-labelledby','sms-admin-doc-deadline-title');
+  const kicker=document.createElement('div');kicker.className='sms-doc-warning-kicker';kicker.textContent='⚠️  IMPORTANT DOCUMENT SUBMISSION WARNING';notice.append(kicker);
+  const heading=document.createElement('h2');heading.id='sms-admin-doc-deadline-title';heading.textContent='Three-day submission deadline';notice.append(heading);
+  const message=document.createElement('p');message.textContent='All required Personal Documentation must be completed and submitted within three (3) calendar days. Weekends are included.';notice.append(message);
+  const date=document.createElement('p');date.className='sms-doc-deadline-date';const strong=document.createElement('strong');strong.textContent='DEADLINE SHOWN TO THE STUDENT: ';date.append(strong,fmt(deadline)+' (Ghana time)');notice.append(date);
+  const late=document.createElement('p');late.textContent='Late or incomplete submissions may delay the application and placement process.';notice.append(late);
+  const actions=document.createElement('div');actions.className='a60-dialog-actions';
+  const close=document.createElement('button');close.type='button';close.textContent='Close preview';close.onclick=()=>notice.close();actions.append(close);notice.append(actions);
+  document.body.append(notice);notice.addEventListener('close',()=>notice.remove(),{once:true});notice.showModal();
+ }
  function openStudentAccess(id){
   if(!student(id))return;
   modal(name(id)+' · Access Management',dialog=>{
@@ -2105,8 +2123,11 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   const kinds={documentation:['form','photo','ghanacard','passport','letter'],electives:['electives'],interview:['interview'],
    vaccinations:['vaccinations'],compliance:['malpractice','hipaa']}[tab];
   if(tab==='documentation'){
+   const warning=A.button(body,'⚠️ Preview Three-Day Documentation Warning',showAdminDocumentationDeadlinePreview);
+   warning.className='sms-documentation-warning-button';
    A.button(body,'View USCE Form',previewForm);
    A.button(body,'Release USCE Form',releaseForm);
+   setTimeout(showAdminDocumentationDeadlinePreview,0);
   }
   let documentsHost=body;
   if(tab==='electives'){
@@ -2381,7 +2402,25 @@ body #dashboard { padding-top: 20px !important; }
 #dashboard #editor #progresseditor .sms-visa-attempt label select:hover {
   background-color: #e3ebee;
 }
-</style><dialog id="sms-sent-editor" class="sms-large-editor" aria-labelledby="sms-sent-heading">
+</style><style id="sms-admin-announcement-preview-style">
+#sms-admin-announcement-preview{width:min(900px,94vw);height:min(82dvh,760px);max-height:82dvh;padding:0;border:1px solid #cbd5df;border-radius:14px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable;box-sizing:border-box}
+#sms-admin-announcement-preview::backdrop{background:rgba(8,24,40,.68)}
+#sms-admin-announcement-preview .sms-preview-shell{min-height:100%;display:block;background:#fff}
+#sms-admin-announcement-preview header,#sms-admin-announcement-preview footer{position:sticky;z-index:2;padding:16px 20px;background:#f2f5f8;border-bottom:1px solid #dbe2e9}
+#sms-admin-announcement-preview header{top:0}
+#sms-admin-announcement-preview footer{bottom:0;border-top:1px solid #dbe2e9;border-bottom:0}
+#sms-admin-announcement-preview #sms-admin-preview-body{min-height:0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;padding:22px 24px;line-height:1.7;color:#24384b}
+#sms-admin-announcement-preview .sms-preview-title{font-size:1.2rem;font-weight:750;margin:0}
+@media(max-width:600px){#sms-admin-announcement-preview{width:96vw;height:86dvh;max-height:86dvh}#sms-admin-announcement-preview #sms-admin-preview-body{padding:16px}}
+</style>
+<dialog id="sms-admin-announcement-preview" aria-labelledby="sms-admin-preview-title">
+ <div class="sms-preview-shell">
+  <header><h2 id="sms-admin-preview-title" class="sms-preview-title">Announcement preview</h2><p id="sms-admin-preview-recipient" style="margin:6px 0 0;color:#607487;font-size:.9rem"></p></header>
+  <div id="sms-admin-preview-body" tabindex="0" role="region" aria-label="Complete announcement; scroll to read the entire message"></div>
+  <footer><button type="button" id="sms-admin-preview-close">Close preview</button></footer>
+ </div>
+</dialog>
+<dialog id="sms-sent-editor" class="sms-large-editor" aria-labelledby="sms-sent-heading">
  <form id="sms-sent-form">
   <div class="row"><h2 id="sms-sent-heading">Edit sent message</h2><button id="sms-sent-cancel" class="secondary" type="button">Cancel</button></div>
   <p id="sms-sent-recipient"></p>
@@ -2399,7 +2438,7 @@ function smsMessageActionError(error){
 function smsNoticeManageButtons(row){
  if(row.title==='Official payment receipt issued'&&String(row.body||'').includes('Receipt number:'))return '';
  const id=esc(String(row.id));
- return '<div class="row sms-sent-actions"><button type="button" data-sms-edit-notice="'+id+'">Edit and resend</button>'+
+ return '<div class="row sms-sent-actions"><button type="button" class="secondary" data-sms-preview-notice="'+id+'">Preview full message</button><button type="button" data-sms-edit-notice="'+id+'">Edit and resend</button>'+
   (row.concern_response?'':'<button type="button" class="secondary" data-sms-delete-notice="'+id+'">Delete announcement</button>')+'</div>';
 }
 function smsOpenNoticeEditor(row,status){
@@ -2440,12 +2479,36 @@ $('sms-sent-form').onsubmit=async event=>{
  }catch(error){feedback.textContent='Could not resend: '+smsMessageActionError(error);}
  finally{button.disabled=false;$('sms-sent-cancel').disabled=false;}
 };
+$('sms-admin-preview-close').addEventListener('click',()=> $('sms-admin-announcement-preview').close());
+$('sms-admin-announcement-preview').addEventListener('click',event=>{if(event.target===$('sms-admin-announcement-preview'))$('sms-admin-announcement-preview').close();});
+(()=>{
+ const form=$('noticeform'),publish=$('sendnotice');
+ if(!form||!publish)return;
+ const preview=document.createElement('button');
+ preview.type='button';
+ preview.className='secondary';
+ preview.id='sms-preview-current-announcement';
+ preview.textContent='Preview current announcement';
+ publish.insertAdjacentElement('afterend',preview);
+ preview.addEventListener('click',()=>{
+  const title=$('noticetitle').value.trim()||'Announcement preview';
+  const body=$('noticebody').value.trim();
+  if(!body){$('noticefeedback').textContent='Write the announcement before previewing it.';return;}
+  const dialog=$('sms-admin-announcement-preview');
+  $('sms-admin-preview-title').textContent=title;
+  $('sms-admin-preview-recipient').textContent=$('noticetarget').selectedOptions[0]?.textContent||'Selected recipient';
+  $('sms-admin-preview-body').textContent=body;
+  dialog.showModal();
+  requestAnimationFrame(()=>{dialog.scrollTop=0;dialog.focus({preventScroll:true});});
+ });
+})();
 $('sms-history-list').addEventListener('click',async event=>{
- const button=event.target.closest('[data-sms-edit-notice],[data-sms-delete-notice]');
+ const button=event.target.closest('[data-sms-preview-notice],[data-sms-edit-notice],[data-sms-delete-notice]');
  if(!button||button.disabled)return;
- const row=smsAllSentNotices.find(item=>String(item.id)===(button.dataset.smsEditNotice||button.dataset.smsDeleteNotice));
+ const row=smsAllSentNotices.find(item=>String(item.id)===(button.dataset.smsPreviewNotice||button.dataset.smsEditNotice||button.dataset.smsDeleteNotice));
  if(!row)return;
  const status=$('sms-notice-sync');
+ if(button.dataset.smsPreviewNotice){const dialog=$('sms-admin-announcement-preview');$('sms-admin-preview-title').textContent=row.title||'Announcement';$('sms-admin-preview-recipient').textContent=row.student_id?(records.find(x=>x.id===row.student_id)?.full_name||'Individual student'):'All students';$('sms-admin-preview-body').textContent=row.body||'';dialog.showModal();requestAnimationFrame(()=>{dialog.scrollTop=0;dialog.focus({preventScroll:true});});return;}
  if(button.dataset.smsEditNotice){smsOpenNoticeEditor(row,status);return;}
  if(!confirm('Delete this announcement from the admin dashboard and all recipient portals?'))return;
  button.disabled=true;
@@ -2460,4 +2523,14 @@ $('sms-history-list').addEventListener('click',async event=>{
   status.textContent='Announcement deleted from recipient portals.';
  }catch(error){status.textContent='Could not delete: '+smsMessageActionError(error);button.disabled=false;}
 });
+</script>
+<script id="sms-unlimited-announcement-length">
+(()=>{
+ const unlock=()=>{
+  document.getElementById('noticebody')?.removeAttribute('maxlength');
+  document.getElementById('sms-sent-body')?.removeAttribute('maxlength');
+ };
+ unlock();
+ new MutationObserver(unlock).observe(document.body,{childList:true,subtree:true});
+})();
 </script></body></html>
