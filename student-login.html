@@ -876,6 +876,7 @@ const smsMaintenanceMessages={
 
 
 async function smsShowMaintenanceIfActive(){
+ if(smsPreview&&!smsMaintenancePreview)return false;
  if(smsMaintenancePreview){
   const reason=smsQuery.get('maintenance_reason')||'transaction_errors';
   $('sms-maintenance-message').textContent=smsMaintenanceMessages[reason]||smsMaintenanceMessages.transaction_errors;
@@ -892,7 +893,7 @@ async function smsShowMaintenanceIfActive(){
 
 let smsMaintenanceTimer=null;
 function smsStartMaintenanceWatch(){
- if(smsMaintenanceTimer)return;
+ if(smsPreview||smsMaintenanceTimer)return;
  smsMaintenanceTimer=setInterval(()=>{void smsShowMaintenanceIfActive();},1000);
 }
 document.addEventListener('visibilitychange',()=>{
@@ -1007,8 +1008,20 @@ function openPayment(type,attempt=1){
  $('smsrotationwrap').hidden=!elective;
  for(const option of $('smspercent').options)
   option.disabled=Boolean(!elective&&Number(option.value)>balance.remaining);
+ const smsOneOff=(elective && String(window.activeStudent.registration_number||'').trim().toUpperCase()==='SMS-42QPS');
+ window.smsOneOffClinicalAdjustment=smsOneOff;
  $('smspercent').value=elective?'':String(balance.remaining);
  $('smspercent').disabled=false;
+ $('paymentamount').readOnly=smsOneOff;
+ if(smsOneOff){
+  $('smsrotation').value='2700';
+  $('smspercent').innerHTML='<option value="58.62">Special outstanding balance · 58.62%</option>';
+  $('smspercent').value='58.62';$('smspercent').disabled=true;
+  $('sms-payment-category').textContent='Revised clinical placement · US$2,700';
+  $('sms-payer-help').textContent='Submit the MoMo transaction reference for the outstanding balance only.';
+ }else{
+  $('smspercent').innerHTML='<option value="">Select percentage</option><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option>';
+ }
  $('paymentreference').required=!elective;
  $('sms-reference-label').textContent=elective?'Registration ID':'MoMo transaction reference';
  $('sms-payer-help').textContent=elective?'Enter the payer name or registration ID.':
@@ -1094,6 +1107,7 @@ async function smsLoadPaymentQuote(){
  const owner=window.activeStudent;
  const isCurrent=()=>generation===smsPayGeneration&&window.activeStudent===owner;
  const type=$('paymenttype').value,percent=Number($('smspercent').value);
+ const special=Boolean(window.smsOneOffClinicalAdjustment && String(window.activeStudent?.registration_number||'').trim().toUpperCase()==='SMS-42QPS');
  const base=smsFees[type]||Number($('smsrotation').value);
  const amount=$('paymentamount'),total=$('smsquotetotal'),meta=$('smsquotemeta');
  const receipt=$('smsreceipt'),retry=$('smsretryquote'),copy=$('smscopyamount');
@@ -1106,6 +1120,13 @@ async function smsLoadPaymentQuote(){
  $('smsquote').removeAttribute('aria-busy');
  retry.hidden=true;
  copy.hidden=true;
+ if(special){
+  smsQuote={type:'elective_placement',percent:58.62,base:2700,rate:13.36,total:21358.46,asof:'Individual adjustment · SMS-42QPS',expires:Date.now()+900000};
+  total.textContent=smsPaymentAmount(21358.46);
+  meta.textContent='Individual outstanding balance for your revised US$2,700 clinical placement. Your previous payment has been credited. This amount is fixed for this submission.';
+  amount.value='21358.46';amount.readOnly=true;copy.hidden=false;$('submitpayment').disabled=smsPreview;return;
+ }
+ amount.readOnly=false;
  if(!percent||!base){meta.textContent='Choose your agreed fee and payment percentage to see the total.';return;}
  $('smsquote').setAttribute('aria-busy','true');
  meta.textContent='Loading total…';
@@ -1150,7 +1171,9 @@ $('paymentform').onsubmit=async event=>{
   feedback.textContent=smsQuote?'The quote was refreshed. Check the amount before submitting.':'The quote could not be refreshed. Please try again.';
   return;
  }
- const payload={visa_attempt:window.smsPaymentAttempt||1,student_id:window.activeStudent.id,payment_type:$('paymenttype').value,payment_method:$('paymentmethod').value,amount:Number($('paymentamount').value),currency:$('paymentcurrency').value,payer_name:payer||null,transaction_reference:reference||null,transaction_date:$('paymentdate').value,notes:('Quote: USD '+smsQuote.base+' × '+smsQuote.percent+'%; USD/GHS '+smsQuote.rate+'; includes 1% MTN MoMo charge allowance; rate set '+smsQuote.asof+'; quoted GHS '+smsQuote.total.toFixed(2)+'\n'+$('paymentnotes').value.trim())};
+ if(window.smsOneOffClinicalAdjustment && (String(owner.registration_number||'').trim().toUpperCase()!=='SMS-42QPS'||Math.abs(Number($('paymentamount').value)-21358.46)>0.001)){feedback.textContent='This individual payment arrangement is fixed at GH₵21,358.46. Please do not change the amount.';return;}
+ const specialNote=window.smsOneOffClinicalAdjustment?'INDIVIDUAL CLINICAL PAYMENT ADJUSTMENT — SMS-42QPS. Revised approved fee: USD 2,700. Previous verified payment credited: GHS 15,074.26. Outstanding balance submitted: GHS 21,358.46. Special balance is not a standard percentage installment.':'';
+ const payload={visa_attempt:window.smsPaymentAttempt||1,student_id:window.activeStudent.id,payment_type:$('paymenttype').value,payment_method:$('paymentmethod').value,amount:Number($('paymentamount').value),currency:$('paymentcurrency').value,payer_name:payer||null,transaction_reference:reference||null,transaction_date:$('paymentdate').value,notes:(specialNote||('Quote: USD '+smsQuote.base+' × '+smsQuote.percent+'%; USD/GHS '+smsQuote.rate+'; includes 1% MTN MoMo charge allowance; rate set '+smsQuote.asof+'; quoted GHS '+smsQuote.total.toFixed(2)))+'\n'+$('paymentnotes').value.trim()};
  if(smsElectiveSubmissionId)payload.notes+='\nElective payment submission: '+smsElectiveSubmissionId;
  smsPaymentSending=true;
  button.hidden=true;button.disabled=true;
@@ -1236,7 +1259,7 @@ function loadNotices(force=false){
 
 function smsIsReceiptNotice(n){return n.title==='Official payment receipt issued'&&String(n.body||'').includes('Receipt number:');}
 function smsNoticeArchiveKey(n){return n.revised_at?n.id+'@'+n.revised_at:n.id;}
-function renderStudentNotices(){const all=(window.smsNotices||[]).filter(n=>!smsIsReceiptNotice(n)),read=window.smsNoticeRead||new Set(),uid=window.smsNoticeUser;const archiveKey='sms-usce-archived-notices-'+uid;let archived=[];try{archived=JSON.parse(localStorage.getItem(archiveKey)||'[]')}catch(e){}const archiveSet=new Set(archived);const archiveMode=!!window.smsArchiveMode;const list=all.filter(n=>archiveMode?archiveSet.has(smsNoticeArchiveKey(n)):!archiveSet.has(smsNoticeArchiveKey(n)));const unread=all.filter(n=>!read.has(n.id)&&!archiveSet.has(smsNoticeArchiveKey(n))).length;$('unreadcount').textContent=unread+' new';const size=5,max=Math.max(1,Math.ceil(list.length/size));window.smsNoticePage=Math.min(window.smsNoticePage||0,max-1);$('notices').innerHTML=list.length?'<div class="sms-list">'+list.slice(window.smsNoticePage*size,(window.smsNoticePage+1)*size).map((n,index)=>'<details data-message-index="'+(window.smsNoticePage*size+index)+'" data-notice-id="'+esc(n.id)+'" data-notice-version="'+esc(smsNoticeArchiveKey(n))+'" class="sms-line '+(!read.has(n.id)?'unread':'')+'"><summary><strong>'+esc(n.title)+'</strong><span class="sms-meta">'+esc(new Date(n.created_at).toLocaleDateString())+'</span>'+(!read.has(n.id)?'<span class="sms-state">New</span>':'')+'</summary><div class="sms-details"><p class="sms-message-body">'+esc(n.body).replace(/\r\n|\r|\n/g,'<br>')+'</p><div class="sms-compact-actions">'+(!read.has(n.id)?'<button type="button" data-sms-read="'+esc(n.id)+'">Mark read</button>':'')+'<button type="button" class="secondary" data-sms-archive="'+esc(smsNoticeArchiveKey(n))+'">'+(archiveMode?'Restore':'Archive')+'</button></div></div></details>').join('')+'</div>':'No '+(archiveMode?'archived':'current')+' updates.';$('sms-notices-pages').innerHTML='<button type="button" id="sms-notices-prev" '+(!window.smsNoticePage?'disabled':'')+'>Previous</button><span>'+(window.smsNoticePage+1)+' / '+max+'</span><button type="button" id="sms-notices-next" '+(window.smsNoticePage>=max-1?'disabled':'')+'>Next</button>';$('sms-notices-prev').onclick=()=>{window.smsNoticePage--;renderStudentNotices()};$('sms-notices-next').onclick=()=>{window.smsNoticePage++;renderStudentNotices()};document.querySelectorAll('[data-sms-read]').forEach(b=>b.onclick=async()=>{if(smsPreview)return;const {error}=await client.from('portal_notification_reads').insert({notification_id:b.dataset.smsRead,auth_user_id:uid});if(!error){read.add(b.dataset.smsRead);renderStudentNotices()}});document.querySelectorAll('[data-sms-archive]').forEach(b=>b.onclick=()=>{if(smsPreview)return;const id=b.dataset.smsArchive;const updated=archiveMode?archived.filter(v=>v!==id):[...new Set([...archived,id])];localStorage.setItem(archiveKey,JSON.stringify(updated));renderStudentNotices()});}
+function renderStudentNotices(){const all=(window.smsNotices||[]).filter(n=>!smsIsReceiptNotice(n)),read=window.smsNoticeRead||new Set(),uid=window.smsNoticeUser;const archiveKey='sms-usce-archived-notices-'+uid;let archived=[];try{archived=JSON.parse(localStorage.getItem(archiveKey)||'[]')}catch(e){}const archiveSet=new Set(archived);const archiveMode=!!window.smsArchiveMode;const list=all.filter(n=>archiveMode?archiveSet.has(smsNoticeArchiveKey(n)):!archiveSet.has(smsNoticeArchiveKey(n)));const unread=all.filter(n=>!read.has(n.id)&&!archiveSet.has(smsNoticeArchiveKey(n))).length;$('unreadcount').textContent=unread+' new';const size=5,max=Math.max(1,Math.ceil(list.length/size));window.smsNoticePage=Math.min(window.smsNoticePage||0,max-1);$('notices').innerHTML=list.length?'<div class="sms-list">'+list.slice(window.smsNoticePage*size,(window.smsNoticePage+1)*size).map((n,index)=>'<details data-message-index="'+(window.smsNoticePage*size+index)+'" data-notice-version="'+esc(smsNoticeArchiveKey(n))+'" class="sms-line '+(!read.has(n.id)?'unread':'')+'"><summary><strong>'+esc(n.title)+'</strong><span class="sms-meta">'+esc(new Date(n.created_at).toLocaleDateString())+'</span>'+(!read.has(n.id)?'<span class="sms-state">New</span>':'')+'</summary><div class="sms-details"><p class="sms-message-body">'+esc(n.body).replace(/\r\n|\r|\n/g,'<br>')+'</p><div class="sms-compact-actions">'+(!read.has(n.id)?'<button type="button" data-sms-read="'+esc(n.id)+'">Mark read</button>':'')+'<button type="button" class="secondary" data-sms-archive="'+esc(smsNoticeArchiveKey(n))+'">'+(archiveMode?'Restore':'Archive')+'</button></div></div></details>').join('')+'</div>':'No '+(archiveMode?'archived':'current')+' updates.';$('sms-notices-pages').innerHTML='<button type="button" id="sms-notices-prev" '+(!window.smsNoticePage?'disabled':'')+'>Previous</button><span>'+(window.smsNoticePage+1)+' / '+max+'</span><button type="button" id="sms-notices-next" '+(window.smsNoticePage>=max-1?'disabled':'')+'>Next</button>';$('sms-notices-prev').onclick=()=>{window.smsNoticePage--;renderStudentNotices()};$('sms-notices-next').onclick=()=>{window.smsNoticePage++;renderStudentNotices()};document.querySelectorAll('[data-sms-read]').forEach(b=>b.onclick=async()=>{if(smsPreview)return;const {error}=await client.from('portal_notification_reads').insert({notification_id:b.dataset.smsRead,auth_user_id:uid});if(!error){read.add(b.dataset.smsRead);renderStudentNotices()}});document.querySelectorAll('[data-sms-archive]').forEach(b=>b.onclick=()=>{if(smsPreview)return;const id=b.dataset.smsArchive;const updated=archiveMode?archived.filter(v=>v!==id):[...new Set([...archived,id])];localStorage.setItem(archiveKey,JSON.stringify(updated));renderStudentNotices()});}
 
 </script><script>document.getElementById("sms-notices-toggle").onclick=()=>{const a=document.getElementById("sms-notices-area");a.classList.toggle("sms-hidden");document.getElementById("sms-notices-toggle").textContent=a.classList.contains("sms-hidden")?"View updates":"Minimize"};document.getElementById("sms-notices-archive-toggle").onclick=()=>{window.smsArchiveMode=!window.smsArchiveMode;document.getElementById("sms-notices-area").classList.remove("sms-hidden");document.getElementById("sms-notices-toggle").textContent="Minimize";document.getElementById("sms-notices-archive-toggle").textContent=window.smsArchiveMode?"Current updates":"Archived";renderStudentNotices()};document.getElementById("sms-payments-toggle").onclick=()=>{const a=document.getElementById("sms-payments-area");a.classList.toggle("sms-hidden");document.getElementById("sms-payments-toggle").textContent=a.classList.contains("sms-hidden")?"View payments":"Minimize"};</script><script>
 (function(){
@@ -1367,7 +1390,7 @@ document.addEventListener('sms-notices-refreshed',()=>{
 });
 function read(title,body,source,actions=[]){if(!open(title,source))return;const article=document.createElement('div');article.className='sms-reader-text';article.textContent=body;c.append(article);c.scrollTop=0;for(const original of actions){if(getComputedStyle(original).display==='none')continue;a.append(button(original.textContent,()=>{d.close();original.click()}))}}
 function edit(field,title){if(!open(title,field))return;c.className='sms-editing';const hint=document.createElement('span');hint.textContent='Write your message with paragraphs and blank lines. Apply the draft, then use the original send button.';const t=document.createElement('textarea');t.value=field.value;t.setAttribute('aria-label',title);if(field.maxLength>=0)t.maxLength=field.maxLength;c.append(hint,t);a.append(button('Apply draft',()=>{field.value=t.value;field.dispatchEvent(new Event('input',{bubbles:true}));d.close()}));t.focus()}
-document.addEventListener('click',e=>{const summary=e.target.closest('#notices details > summary');if(summary){e.preventDefault();const item=summary.parentElement;const fullNotice=(window.smsNotices||[]).find(notice=>String(notice.id)===String(item.dataset.noticeId));const text=String(fullNotice?.body??'');if(!fullNotice)return;read(fullNotice.title||summary.querySelector('strong')?.textContent||'General update',text,summary,[...item.querySelectorAll('[data-sms-archive]')].filter(b=>!smsPreview));const mark=item.querySelector('[data-sms-read]');if(!smsPreview&&mark&&d.open){const id=mark.dataset.smsRead;const uid=window.smsNoticeUser;if(uid)client.from('portal_notification_reads').insert({notification_id:id,auth_user_id:uid}).then(({error})=>{if(!error){window.smsNoticeRead.add(id);item.classList.remove('unread');item.querySelector('.sms-state')?.remove();mark.remove();if(!d.open)renderStudentNotices();else d.addEventListener('close',()=>renderStudentNotices(),{once:true});}});}return}const b=e.target.closest('[data-sms-concern-read]');if(b){const entry=b.closest('.sms-concern-entry');read('Question and response',entry.querySelector('.sms-concern-full').textContent,b)}});
+document.addEventListener('click',e=>{const summary=e.target.closest('#notices details > summary');if(summary){e.preventDefault();const item=summary.parentElement,body=item.querySelector('.sms-message-body');if(!body)return;const text=Array.from(body.childNodes).map(n=>n.nodeName==='BR'?'\n':n.textContent).join('');read(summary.querySelector('strong')?.textContent||'General update',text,summary,[...item.querySelectorAll('[data-sms-archive]')].filter(b=>!smsPreview));const mark=item.querySelector('[data-sms-read]');if(!smsPreview&&mark&&d.open){const id=mark.dataset.smsRead;const uid=window.smsNoticeUser;if(uid)client.from('portal_notification_reads').insert({notification_id:id,auth_user_id:uid}).then(({error})=>{if(!error){window.smsNoticeRead.add(id);item.classList.remove('unread');item.querySelector('.sms-state')?.remove();mark.remove();if(!d.open)renderStudentNotices();else d.addEventListener('close',()=>renderStudentNotices(),{once:true});}});}return}const b=e.target.closest('[data-sms-concern-read]');if(b){const entry=b.closest('.sms-concern-entry');read('Question and response',entry.querySelector('.sms-concern-full').textContent,b)}});
 })();</script><script id="sms-announcement-scroll-controller">
 (()=>{const d=document.getElementById('sms-message-dialog'),c=document.getElementById('sms-message-content');d.addEventListener('close',()=>{c.scrollTop=0});})();
 </script><script>
@@ -1997,39 +2020,31 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    notice.showModal();
   });
  }
- function hasOutstandingDocumentation(){
-  const finished=new Set(['submitted','under_review','approved','verified','completed','received','issued']);
-  return documentationKeys.some(key=>{
-   if(!itemAllowed(state,key))return false;
-   return !finished.has(String(row(key)?.status||'').toLowerCase());
-  });
- }
- async function confirmDocumentationDeadline(){
-  if(!hasOutstandingDocumentation())return true;
-  const {data,error}=await client.rpc('sms_personal_document_deadline',{target:student});
-  if(error){
-   alert('The documentation deadline could not be loaded. Please refresh the portal and try again.');
-   return false;
-  }
-  const deadline=new Date(data?.deadline_at);
-  if(!Number.isFinite(deadline.getTime())){
-   alert('Your documentation access is not fully initialized. Please contact SMS-USCE through Questions & Concerns.');
-   return false;
-  }
+ function confirmDocumentationDeadline(){
   return new Promise(resolve=>{
+   const key='sms-usce-doc-deadline-v1:'+String(student||window.activeStudent?.id||'');
+   let saved=null;
+   try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
+   if(!saved||!saved.deadline){
+    const started=new Date();
+    const deadline=new Date(started.getTime()+3*24*60*60*1000);
+    saved={started:started.toISOString(),deadline:deadline.toISOString()};
+    try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}
+   }
+   const deadline=new Date(saved.deadline);
    const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
    const notice=A.el('dialog',null,document.body);
    notice.className='a60-dialog sms-doc-deadline-warning';
    notice.setAttribute('aria-labelledby','sms-doc-deadline-title');
-   A.el('div','DOCUMENT SUBMISSION',notice).className='sms-doc-warning-kicker';
-   A.el('h2','Documentation deadline',notice).id='sms-doc-deadline-title';
-   A.el('p','Complete the outstanding requirements within three calendar days. Weekends are included.',notice);
+   A.el('div','DOCUMENTATION · COMPLIANCE',notice).className='sms-doc-warning-kicker';
+   A.el('h2','Document submission deadline',notice).id='sms-doc-deadline-title';
+   A.el('p','Submit all required documents within three calendar days, including weekends.',notice);
    const date=A.el('p',null,notice);date.className='sms-doc-deadline-date';
    A.el('span','SUBMISSION DUE',date);A.el('strong',fmt(deadline)+' (Ghana time)',date);
-   A.el('p','Late or incomplete submissions may delay your application.',notice);
+   A.el('p','Late or incomplete submissions may delay your placement.',notice);
    const actions=A.el('div',null,notice);actions.className='a60-dialog-actions';
-   const back=A.button(actions,'Back',()=>notice.close('back'));back.dataset.documentNavigation='';
-   const proceed=A.button(actions,'Continue',()=>notice.close('continue'));proceed.dataset.documentNavigation='';proceed.autofocus=true;
+   const back=A.button(actions,'Go Back',()=>notice.close('back'));back.dataset.documentNavigation='';
+   const proceed=A.button(actions,'I Understand — Continue',()=>notice.close('continue'));proceed.dataset.documentNavigation='';proceed.autofocus=true;
    notice.addEventListener('close',()=>{const ok=notice.returnValue==='continue';notice.remove();resolve(ok);},{once:true});
    notice.showModal();
   });
@@ -2847,7 +2862,7 @@ document.querySelectorAll('.sms-fee-estimate').forEach(function(line){
 #sms-message-dialog[open] > header,#sms-message-dialog[open] > footer{flex:0 0 auto!important;background:#f5f7fa!important;color:#142e4b!important;padding:16px 24px!important}
 #sms-message-dialog[open] > #sms-message-content{flex:1 1 0%!important;min-height:0!important;height:0!important;max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important;position:relative!important;background:#fff!important;overscroll-behavior:contain!important;touch-action:pan-y!important;padding:24px!important;scrollbar-gutter:stable}
 #sms-message-dialog #sms-message-heading,#sms-message-dialog #sms-message-content,#sms-message-dialog .sms-reader-text{animation:none!important;background-image:none!important;-webkit-text-fill-color:currentColor!important;color:#203247!important;text-shadow:none!important;filter:none!important;transform:none!important}
-#sms-message-dialog .sms-reader-text{display:block!important;position:static!important;inset:auto!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;font:400 16px/1.75 Arial,sans-serif!important;overflow:visible!important;height:auto!important;max-height:none!important;min-height:max-content!important;contain:none!important}
+#sms-message-dialog .sms-reader-text{display:block;position:static;white-space:pre-wrap;overflow-wrap:anywhere;font:400 16px/1.75 Arial,sans-serif;overflow:visible;height:auto;max-height:none}
 #sms-message-dialog #sms-message-heading{font-size:19px!important;font-weight:700!important}
 #sms-message-dialog #sms-message-close{background:#173553!important;color:#fff!important;border-radius:5px!important}
 dialog.sms-doc-deadline-warning{background:#fff!important;border:1px solid #d8e0e8!important;border-top:4px solid #173553!important;border-radius:9px!important;padding:28px!important;width:min(520px,92vw)!important;box-sizing:border-box!important;color:#24364a!important}

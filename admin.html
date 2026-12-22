@@ -1712,6 +1712,24 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    }
   };
  }
+ function showAdminDocumentationDeadlinePreview(){
+  const existing=document.querySelector('dialog.sms-doc-deadline-warning[open]');
+  if(existing){existing.focus();return;}
+  const started=new Date();
+  const deadline=new Date(started.getTime()+3*24*60*60*1000);
+  const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
+  const notice=document.createElement('dialog');
+  notice.className='a60-dialog sms-doc-deadline-warning';
+  notice.setAttribute('aria-labelledby','sms-admin-doc-deadline-title');
+  const kicker=document.createElement('div');kicker.className='sms-doc-warning-kicker';kicker.textContent='⚠️  IMPORTANT DOCUMENT SUBMISSION WARNING';notice.append(kicker);
+  const heading=document.createElement('h2');heading.id='sms-admin-doc-deadline-title';heading.textContent='Three-day submission deadline';notice.append(heading);
+  const message=document.createElement('p');message.textContent='All required Personal Documentation must be completed and submitted within three (3) calendar days. Weekends are included.';notice.append(message);
+  const date=document.createElement('p');date.className='sms-doc-deadline-date';const strong=document.createElement('strong');strong.textContent='DEADLINE SHOWN TO THE STUDENT: ';date.append(strong,fmt(deadline)+' (Ghana time)');notice.append(date);
+  const late=document.createElement('p');late.textContent='Late or incomplete submissions may delay the application and placement process.';notice.append(late);
+  const actions=document.createElement('div');actions.className='a60-dialog-actions';
+  const close=document.createElement('button');close.type='button';close.textContent='Close preview';close.onclick=()=>notice.close();actions.append(close);notice.append(actions);
+  document.body.append(notice);notice.addEventListener('close',()=>notice.remove(),{once:true});notice.showModal();
+ }
  function openStudentAccess(id){
   if(!student(id))return;
   modal(name(id)+' · Access Management',dialog=>{
@@ -1720,6 +1738,23 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    preview.className='sms-access-preview';
    preview.target='_blank';preview.rel='noopener';
    preview.href='student-login.html?admin_view='+encodeURIComponent(id);
+   const deadlinePreview=A.button(dialog,'Preview Documentation Deadline Popup',()=>{
+    const started=new Date();
+    const deadline=new Date(started.getTime()+3*24*60*60*1000);
+    const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
+    const notice=document.createElement('dialog');
+    notice.className='a60-dialog sms-doc-deadline-warning';
+    notice.setAttribute('aria-labelledby','sms-admin-doc-deadline-title');
+    const kicker=document.createElement('div');kicker.className='sms-doc-warning-kicker';kicker.textContent='⚠️  IMPORTANT DOCUMENT SUBMISSION WARNING';notice.append(kicker);
+    const heading=document.createElement('h2');heading.id='sms-admin-doc-deadline-title';heading.textContent='Three-day submission deadline';notice.append(heading);
+    const message=document.createElement('p');message.textContent='You are required to complete and submit ALL required Personal Documentation within three (3) calendar days. Weekends are included.';notice.append(message);
+    const date=document.createElement('p');date.className='sms-doc-deadline-date';const strong=document.createElement('strong');strong.textContent='YOUR DEADLINE: ';date.append(strong,fmt(deadline)+' (Ghana time)');notice.append(date);
+    const late=document.createElement('p');late.textContent='Late or incomplete submissions may delay your application and placement process. Please review every requirement carefully before continuing.';notice.append(late);
+    const actions=document.createElement('div');actions.className='a60-dialog-actions';const close=document.createElement('button');close.type='button';close.textContent='Close preview';close.onclick=()=>notice.close();actions.append(close);notice.append(actions);
+    document.body.append(notice);notice.addEventListener('close',()=>notice.remove(),{once:true});notice.showModal();
+   });
+   deadlinePreview.className='sms-access-preview';
+   deadlinePreview.style.marginLeft='8px';
    void renderStudentAccess(A.el('div',null,dialog),id);
   });
  }
@@ -2031,28 +2066,11 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      card.classList.add('a60-session-editor');
      if(chosen){
       A.el('p','Student selected '+A.sessionTime(chosen),card);
-      const savedLink=current?.link||(number===1?r.payload.link:'')||'';
-      const link=A.form(card,'Online meeting link','url',savedLink);
-      link.placeholder='https://…';
-      const linkFeedback=A.feedback(card);
-      A.button(card,savedLink?'Update meeting link':'Add meeting link',async()=>{
-       const meetingLink=link.value.trim();
-       if(meetingLink&&(!/^https:\/\/[^\s]+$/.test(meetingLink)||!link.validity.valid)){
-        linkFeedback.textContent='Enter a valid HTTPS meeting link.';return;
-       }
-       link.disabled=true;linkFeedback.textContent='Saving…';
-       const {data,error}=await client.rpc('sms_admin_set_session_link',{
-        target:r.student,session_number:number,meeting_link:meetingLink||null
-       });
-       link.disabled=false;
-       if(error){linkFeedback.textContent=error.message;return;}
-       link.value=data||'';
-       linkFeedback.textContent=data?'Meeting link saved and visible to the student.':'Meeting link removed.';
-       await sync(false);
-      });
+      if(current?.link||(number===1&&r.payload.link))A.el('p',current?.link||r.payload.link,card);
       continue;
      }
      if(r.status==='completed')continue;
+     const link=A.form(card,'Online meeting link (optional)','url',current?.link);
      const dates=[];
      const options=A.el('div',null,card);
      const add=value=>{
@@ -2067,9 +2085,11 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      A.button(card,'Publish available times',async()=>{
       const available=dates.map(field=>field.value).filter(Boolean).map(time=>new Date(time+'Z'));
       if(!available.length||available.some(time=>!(time>new Date())))throw Error('Enter at least one future date and time. Remove any past times.');
+      const meetingLink=link.value.trim();
+      if(meetingLink&&(!/^https:\/\/[^\s]+$/.test(meetingLink)||!link.validity.valid))throw Error('Use an HTTPS meeting link or leave it blank.');
       try{
        await A.change(r.student,r.kind,'offer_session',{
-        session:String(number),options:available.map(time=>time.toISOString()),link:null
+        session:String(number),options:available.map(time=>time.toISOString()),link:meetingLink||null
        });
       }catch(error){
        if(error.message==='Enter one to twelve available times and an HTTPS meeting link'){
@@ -2103,8 +2123,11 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   const kinds={documentation:['form','photo','ghanacard','passport','letter'],electives:['electives'],interview:['interview'],
    vaccinations:['vaccinations'],compliance:['malpractice','hipaa']}[tab];
   if(tab==='documentation'){
+   const warning=A.button(body,'⚠️ Preview Three-Day Documentation Warning',showAdminDocumentationDeadlinePreview);
+   warning.className='sms-documentation-warning-button';
    A.button(body,'View USCE Form',previewForm);
    A.button(body,'Release USCE Form',releaseForm);
+   setTimeout(showAdminDocumentationDeadlinePreview,0);
   }
   let documentsHost=body;
   if(tab==='electives'){
