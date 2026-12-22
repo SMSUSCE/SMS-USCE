@@ -2020,26 +2020,36 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    notice.showModal();
   });
  }
- const completedDocumentationStatuses=new Set([
-  'submitted','under_review','approved','verified','completed','complete','received','issued'
+ /*
+  * The deadline notice is an onboarding warning, not an all-files checklist.
+  * Once the student has made a real submission in Personal Documentation, it
+  * must not keep reappearing merely because another permitted item has no row.
+  */
+ const documentationSubmissionStatuses=new Set([
+  'submitted','under_review','approved','verified','completed','complete','received','issued','resubmission'
  ]);
  const normalizedDocumentationStatus=value=>String(value||'').trim().toLowerCase().replace(/[\s-]+/g,'_');
- function outstandingDocumentationKeys(){
-  if(!state)return [];
-  return documentationKeys.filter(key=>{
-   if(!itemAllowed(state,key))return false;
+ function hasDocumentationAccess(){
+  return Boolean(state)&&documentationKeys.some(key=>itemAllowed(state,key));
+ }
+ function hasDocumentationSubmission(){
+  if(!state)return false;
+  return documentationKeys.some(key=>{
    const record=row(key);
-   return !record||!completedDocumentationStatuses.has(normalizedDocumentationStatus(record.status));
+   if(!record)return false;
+   const status=normalizedDocumentationStatus(record.status);
+   return documentationSubmissionStatuses.has(status)||Boolean(record.payload?.submitted_at);
   });
  }
- async function documentationDeadline(){
+ async function documentationDeadlineState(){
   const owner=String(student||window.activeStudent?.id||'');
   if(!owner)return null;
   try{
    const {data,error}=await client.rpc('sms_personal_document_deadline',{target:owner});
    if(error)throw error;
+   if(data?.submitted===true)return {submitted:true,deadline:null};
    const deadline=new Date(data?.deadline_at);
-   if(Number.isFinite(deadline.getTime()))return deadline;
+   if(Number.isFinite(deadline.getTime()))return {submitted:false,deadline};
   }catch(error){console.warn('Could not load the saved documentation deadline.',error);}
 
   /* Compatibility fallback for sites whose deadline migration has not yet been installed. */
@@ -2052,12 +2062,14 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    deadline=new Date(started.getTime()+3*24*60*60*1000);
    try{localStorage.setItem(key,JSON.stringify({started:started.toISOString(),deadline:deadline.toISOString()}));}catch(error){}
   }
-  return deadline;
+  return {submitted:false,deadline};
  }
  async function confirmDocumentationDeadline(){
-  /* No access, or every enabled requirement has already been submitted: no warning. */
-  if(outstandingDocumentationKeys().length===0)return true;
-  const deadline=await documentationDeadline();
+  /* Show only before the student's first real documentation submission. */
+  if(!hasDocumentationAccess()||hasDocumentationSubmission())return true;
+  const deadlineState=await documentationDeadlineState();
+  if(deadlineState?.submitted===true)return true;
+  const deadline=deadlineState?.deadline;
   if(!deadline)return true;
   return new Promise(resolve=>{
    const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
@@ -2206,7 +2218,13 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    const previousRows=sectionRows();
    student=id; state=next;
    if(smsPreview){
-    state={...next,badges:{},rows:next.rows.filter(row=>itemAllowed(next,row.kind)&&row.status!=='admin_draft')};
+    /*
+     * Keep historical documentation submissions available to the deadline
+     * eligibility check. A completed item may no longer have an active
+     * permission because it disappears after submission, but that must not
+     * make the admin preview treat the student as unsubmitted.
+     */
+    state={...next,badges:{},rows:next.rows.filter(row=>(itemAllowed(next,row.kind)||documentationKeys.includes(row.kind))&&row.status!=='admin_draft')};
    }
    for(const [k,b] of Object.entries(links)){
     b.hidden=!allowed(k);panels[k].hidden=b.hidden;
