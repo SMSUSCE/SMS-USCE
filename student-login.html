@@ -2020,18 +2020,46 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    notice.showModal();
   });
  }
- function confirmDocumentationDeadline(){
+ const completedDocumentationStatuses=new Set([
+  'submitted','under_review','approved','verified','completed','complete','received','issued'
+ ]);
+ const normalizedDocumentationStatus=value=>String(value||'').trim().toLowerCase().replace(/[\s-]+/g,'_');
+ function outstandingDocumentationKeys(){
+  if(!state)return [];
+  return documentationKeys.filter(key=>{
+   if(!itemAllowed(state,key))return false;
+   const record=row(key);
+   return !record||!completedDocumentationStatuses.has(normalizedDocumentationStatus(record.status));
+  });
+ }
+ async function documentationDeadline(){
+  const owner=String(student||window.activeStudent?.id||'');
+  if(!owner)return null;
+  try{
+   const {data,error}=await client.rpc('sms_personal_document_deadline',{target:owner});
+   if(error)throw error;
+   const deadline=new Date(data?.deadline_at);
+   if(Number.isFinite(deadline.getTime()))return deadline;
+  }catch(error){console.warn('Could not load the saved documentation deadline.',error);}
+
+  /* Compatibility fallback for sites whose deadline migration has not yet been installed. */
+  const key='sms-usce-doc-deadline-v1:'+owner;
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(error){}
+  let deadline=new Date(saved?.deadline);
+  if(!Number.isFinite(deadline.getTime())){
+   const started=new Date();
+   deadline=new Date(started.getTime()+3*24*60*60*1000);
+   try{localStorage.setItem(key,JSON.stringify({started:started.toISOString(),deadline:deadline.toISOString()}));}catch(error){}
+  }
+  return deadline;
+ }
+ async function confirmDocumentationDeadline(){
+  /* No access, or every enabled requirement has already been submitted: no warning. */
+  if(outstandingDocumentationKeys().length===0)return true;
+  const deadline=await documentationDeadline();
+  if(!deadline)return true;
   return new Promise(resolve=>{
-   const key='sms-usce-doc-deadline-v1:'+String(student||window.activeStudent?.id||'');
-   let saved=null;
-   try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
-   if(!saved||!saved.deadline){
-    const started=new Date();
-    const deadline=new Date(started.getTime()+3*24*60*60*1000);
-    saved={started:started.toISOString(),deadline:deadline.toISOString()};
-    try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}
-   }
-   const deadline=new Date(saved.deadline);
    const fmt=d=>new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeStyle:'short',timeZone:'Africa/Accra'}).format(d);
    const notice=A.el('dialog',null,document.body);
    notice.className='a60-dialog sms-doc-deadline-warning';
@@ -2041,11 +2069,33 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    A.el('p','Submit all required documents within three calendar days, including weekends.',notice);
    const date=A.el('p',null,notice);date.className='sms-doc-deadline-date';
    A.el('span','SUBMISSION DUE',date);A.el('strong',fmt(deadline)+' (Ghana time)',date);
+   const overdue=A.el('p','',notice);overdue.className='sms-doc-overdue-count';overdue.setAttribute('role','status');overdue.setAttribute('aria-live','polite');
+   const unit=(number,singular,plural=singular+'s')=>number+' '+(number===1?singular:plural);
+   function updateOverdue(){
+    const elapsed=Date.now()-deadline.getTime();
+    if(elapsed<=0){overdue.hidden=true;overdue.textContent='';return;}
+    const totalMinutes=Math.floor(elapsed/60000);
+    const days=Math.floor(totalMinutes/1440);
+    const hours=Math.floor((totalMinutes%1440)/60);
+    const minutes=totalMinutes%60;
+    const parts=[];
+    if(days)parts.push(unit(days,'day'));
+    if(hours||days)parts.push(unit(hours,'hour'));
+    parts.push(unit(minutes,'min'));
+    const duration=parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0];
+    overdue.hidden=false;
+    overdue.textContent='⚠️ '+duration+' past the due date.';
+   }
+   updateOverdue();
+   const overdueTimer=window.setInterval(updateOverdue,1000);
    A.el('p','Late or incomplete submissions may delay your placement.',notice);
    const actions=A.el('div',null,notice);actions.className='a60-dialog-actions';
    const back=A.button(actions,'Go Back',()=>notice.close('back'));back.dataset.documentNavigation='';
    const proceed=A.button(actions,'I Understand — Continue',()=>notice.close('continue'));proceed.dataset.documentNavigation='';proceed.autofocus=true;
-   notice.addEventListener('close',()=>{const ok=notice.returnValue==='continue';notice.remove();resolve(ok);},{once:true});
+   notice.addEventListener('close',()=>{
+    window.clearInterval(overdueTimer);
+    const ok=notice.returnValue==='continue';notice.remove();resolve(ok);
+   },{once:true});
    notice.showModal();
   });
  }
@@ -2871,6 +2921,7 @@ dialog.sms-doc-deadline-warning{background:#fff!important;border:1px solid #d8e0
 .sms-doc-deadline-warning p{font-size:15px!important;line-height:1.55!important}
 .sms-doc-deadline-date{background:#f2f5f9!important;border:1px solid #dce4ed!important;border-radius:5px!important;padding:15px!important;color:#173553!important}
 .sms-doc-deadline-date span,.sms-doc-deadline-date strong{display:block}.sms-doc-deadline-date span{font-size:11px;letter-spacing:.1em;margin-bottom:5px}.sms-doc-deadline-date strong{font-size:17px}
+.sms-doc-overdue-count{background:#fff1f0!important;border:1px solid #d9a29d!important;border-left:4px solid #a33c35!important;border-radius:5px!important;padding:13px 15px!important;color:#852c27!important;font-weight:800!important}
 .sms-doc-deadline-warning .a60-dialog-actions button{border-radius:5px!important;background:#173553!important;color:white!important}.sms-doc-deadline-warning .a60-dialog-actions button:first-child{background:white!important;color:#173553!important;border:1px solid #aab8c7!important}
 #maintenance .sms-maintenance-card{max-width:650px!important;box-sizing:border-box!important;text-align:left!important;border:1px solid #dce3eb!important;border-top:4px solid #173553!important;border-radius:8px!important;padding:36px!important;box-shadow:0 12px 36px #142e4b12!important;background:#fff!important}
 #maintenance .sms-maintenance-symbols{color:#173553!important;background:#edf2f7;width:52px;height:52px;display:grid;place-items:center;border-radius:8px;margin-bottom:22px}
