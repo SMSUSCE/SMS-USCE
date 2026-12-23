@@ -2559,21 +2559,24 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    const loading=A.el('span','Checking your available guides…',list);
    const target=student;
    Promise.all([
-    client.rpc('sms_a60_list_interview_materials'),
+    client.rpc('sms_a60_get_medical_guide'),
     client.rpc('sms_a60_get_interview_guide')
-   ]).then(([materialsResult,guideResult])=>{
+   ]).then(([medicalResult,guideResult])=>{
     if(!materials.isConnected||student!==target)return;
     list.replaceChildren();
-    if(materialsResult.error||guideResult.error){
+    if(medicalResult.error||guideResult.error){
      A.el('span','Unable to check guide access. Please refresh.',list);return;
     }
-    const items=Array.isArray(materialsResult.data)?materialsResult.data:[];
-    const medical=items.find(x=>x.material_key==='medical-guide'&&x.released&&x.storage_path);
-    if(medical){
-     const med=A.button(list,'Download Medical Guide',async()=>{
-      const {data,error}=await client.storage.from(A.bucket).createSignedUrl(medical.storage_path,60,{download:'SMS-USCE-Medical-Guide.pdf'});
-      if(error)throw Error(error.message);
-      window.open(data.signedUrl,'_blank','noopener');
+    const medical=medicalResult.data;
+    if(medical?.content_base64){
+     A.button(list,'Download Medical Guide',()=>{
+      const raw=atob(medical.content_base64.replace(/\s/g,''));
+      const bytes=new Uint8Array(raw.length);
+      for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+      const blob=new Blob([bytes],{type:'application/pdf'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');a.href=url;a.download=medical.filename||'SMS-USCE-Medical-Guide.pdf';
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
      });
     }
     if(guideResult.data?.content_html){
@@ -2584,7 +2587,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
       const a=document.createElement('a');a.href=url;a.download='SMS-USCE-Interview-Guide.html';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
      });
     }
-    if(!medical&&!guideResult.data?.content_html)A.el('span','No guides have been released to your account yet.',list);
+    if(!medical?.content_base64&&!guideResult.data?.content_html)A.el('span','No guides have been released to your account yet.',list);
    }).catch(()=>{if(loading.isConnected)loading.textContent='Unable to check guide access. Please refresh.';});
   }
   const receipt=state.receipts.find(x=>x.category===k);
