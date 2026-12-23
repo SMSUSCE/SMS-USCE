@@ -2545,6 +2545,30 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
     });
    }
   }
+  if(k==='interview'&&['verified','scheduled','completed'].includes(r.status)){
+   const materials=A.el('section',null,c);
+   materials.className='a60-interview-preparation-materials';
+   A.el('h4','Interview Preparation Documents',materials);
+   const loading=A.el('p','Checking released preparation materials…',materials);
+   const target=student;
+   client.storage.from(A.bucket).list(target+'/interview').then(({data,error})=>{
+    if(!materials.isConnected||student!==target)return;
+    materials.replaceChildren();
+    A.el('h4','Interview Preparation Documents',materials);
+    if(error){A.el('p','Unable to load preparation materials. Please refresh.',materials);return;}
+    const released=new Set((data||[]).map(file=>file.name));
+    const available=[
+     ['medical-guide.pdf','Medical Guide'],
+     ['interview-guide.pdf','Interview Guide']
+    ].filter(([filename])=>released.has(filename));
+    if(!available.length){A.el('p','No interview preparation documents have been released yet.',materials);return;}
+    A.el('p','Official preparation materials released for your verified interview-session payment.',materials);
+    for(const [filename,title] of available){
+     const card=A.card(materials,title);
+     A.links(card,title,target+'/interview/'+filename);
+    }
+   }).catch(()=>{if(loading.isConnected)loading.textContent='Unable to load preparation materials. Please refresh.';});
+  }
   const receipt=state.receipts.find(x=>x.category===k);
   if(receipt)A.receipt(c,receipt);
  }

@@ -2116,6 +2116,52 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    A.button(body,'View USCE Form',previewForm);
    A.button(body,'Release USCE Form',releaseForm);
   }
+  if(tab==='interview'){
+   const materialCard=A.card(body,'Interview Preparation Documents');
+   materialCard.classList.add('a60-interview-material-admin');
+   A.el('p','Upload each PDF separately. Release copies only to students with verified interview-session payments. Releasing or withdrawing one guide does not affect the other.',materialCard);
+   const eligibleInterviewRows=rows.filter(x=>x.kind==='interview'&&['verified','scheduled','completed'].includes(x.status));
+   const materialDefs=[
+    {key:'medical-guide',title:'Medical Guide'},
+    {key:'interview-guide',title:'Interview Guide'}
+   ];
+   for(const material of materialDefs){
+    const item=A.card(materialCard,material.title);
+    const file=A.file(item,'Choose PDF','application/pdf');
+    file.accept='application/pdf';
+    file.setAttribute('accept','application/pdf');
+    const feedback=A.feedback(item);
+    A.button(item,'Upload and release to verified interview students',async()=>{
+     const selected=file.files?.[0];
+     if(!selected)throw Error('Choose the '+material.title+' PDF first.');
+     if(selected.type!=='application/pdf'||selected.size>10485760)throw Error('Choose a PDF of 10 MB or less.');
+     if(!eligibleInterviewRows.length)throw Error('No students currently have verified interview-session payments.');
+     let completed=0;
+     for(const studentRow of eligibleInterviewRows){
+      const path=studentRow.student+'/interview/'+material.key+'.pdf';
+      const {error}=await client.storage.from(A.bucket).upload(path,selected,{contentType:'application/pdf',upsert:true});
+      if(error)throw Error('Upload failed for '+name(studentRow.student)+': '+error.message);
+      completed++;
+     }
+     feedback.textContent=material.title+' released to '+completed+' students with verified interview payments.';
+     await sync(true);
+    });
+    A.button(item,'Withdraw this guide from all students',async()=>{
+     if(!confirm('Withdraw '+material.title+' from all students who currently have it?'))return;
+     const targets=rows.filter(x=>x.kind==='interview');
+     let removed=0;
+     for(const studentRow of targets){
+      const path=studentRow.student+'/interview/'+material.key+'.pdf';
+      const {error}=await client.storage.from(A.bucket).remove([path]);
+      if(error)throw Error('Could not withdraw from '+name(studentRow.student)+': '+error.message);
+      removed++;
+     }
+     feedback.textContent=material.title+' withdrawn. Checked '+removed+' interview records.';
+     await sync(true);
+    });
+   }
+   A.el('p','Eligible students found: '+eligibleInterviewRows.length+' (verified, scheduled or completed interview-payment records).',materialCard);
+  }
   let documentsHost=body;
   if(tab==='electives'){
    A.button(body,'Download full T&Cs (PDF)',()=>A.policyDownload(null));
