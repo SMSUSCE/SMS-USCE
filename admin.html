@@ -2031,7 +2031,32 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      card.classList.add('a60-session-editor');
      if(chosen){
       A.el('p','Student selected '+A.sessionTime(chosen),card);
-      if(current?.link||(number===1&&r.payload.link))A.el('p',current?.link||r.payload.link,card);
+      const existingLink=current?.link||(number===1?r.payload.link:null)||'';
+      if(existingLink){
+       const shown=A.el('p','Current meeting link: '+existingLink,card);
+       shown.className='a60-session-current-link';
+      }else{
+       const note=A.el('p','No meeting link has been added yet. You can add it now without changing the student’s booking.',card);
+       note.className='a60-session-link-pending';
+      }
+      const linkEditor=A.form(card,'Add or update online meeting link (HTTPS)','url',existingLink);
+      linkEditor.placeholder='https://...';
+      const linkFeedback=A.feedback(card);
+      A.button(card,existingLink?'Update meeting link':'Add meeting link',async()=>{
+       const meetingLink=linkEditor.value.trim();
+       if(!meetingLink||!/^https:\/\/[^\s]+$/i.test(meetingLink)||!linkEditor.validity.valid)
+        throw Error('Enter a valid HTTPS meeting link.');
+       const preservedOptions=Array.isArray(current?.options)&&current.options.length
+        ? current.options : [new Date(chosen).toISOString()];
+       await A.change(r.student,r.kind,'offer_session',{
+        session:String(number),
+        options:preservedOptions,
+        chosen:new Date(chosen).toISOString(),
+        link:meetingLink
+       });
+       linkFeedback.textContent='Meeting link saved. The student’s existing booking has been preserved.';
+       await sync(true);
+      });
       continue;
      }
      if(r.status==='completed')continue;
