@@ -2551,21 +2551,19 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    A.el('h4','Interview Preparation Documents',materials);
    const loading=A.el('p','Checking released preparation materials…',materials);
    const target=student;
-   client.storage.from(A.bucket).list(target+'/interview').then(({data,error})=>{
+   client.rpc('sms_a60_list_interview_materials').then(({data,error})=>{
     if(!materials.isConnected||student!==target)return;
     materials.replaceChildren();
     A.el('h4','Interview Preparation Documents',materials);
     if(error){A.el('p','Unable to load preparation materials. Please refresh.',materials);return;}
-    const released=new Set((data||[]).map(file=>file.name));
-    const available=[
-     ['medical-guide.pdf','Medical Guide'],
-     ['interview-guide.pdf','Interview Guide']
-    ].filter(([filename])=>released.has(filename));
+    const items=Array.isArray(data)?data:[];
+    const available=items.filter(x=>x.released&&x.storage_path);
     if(!available.length){A.el('p','No interview preparation documents have been released yet.',materials);return;}
     A.el('p','Official preparation materials released for your verified interview-session payment.',materials);
-    for(const [filename,title] of available){
+    for(const item of available){
+     const title=item.material_key==='medical-guide'?'Medical Guide':'Interview Guide';
      const card=A.card(materials,title);
-     A.links(card,title,target+'/interview/'+filename);
+     A.links(card,title,item.storage_path);
     }
    }).catch(()=>{if(loading.isConnected)loading.textContent='Unable to load preparation materials. Please refresh.';});
   }
