@@ -2559,35 +2559,64 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    const loading=A.el('span','Checking your available guides…',list);
    const target=student;
    Promise.all([
-    client.rpc('sms_a60_get_medical_guide'),
+    client.rpc('sms_a60_list_interview_materials'),
     client.rpc('sms_a60_get_interview_guide')
-   ]).then(([medicalResult,guideResult])=>{
+   ]).then(([materialsResult,guideResult])=>{
     if(!materials.isConnected||student!==target)return;
     list.replaceChildren();
-    if(medicalResult.error||guideResult.error){
+    if(materialsResult.error||guideResult.error){
      A.el('span','Unable to check guide access. Please refresh.',list);return;
     }
-    const medical=medicalResult.data;
-    if(medical?.content_base64){
-     A.button(list,'Download Medical Guide',()=>{
-      const raw=atob(medical.content_base64.replace(/\s/g,''));
-      const bytes=new Uint8Array(raw.length);
-      for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-      const blob=new Blob([bytes],{type:'application/pdf'});
-      const url=URL.createObjectURL(blob);
-      const a=document.createElement('a');a.href=url;a.download=medical.filename||'SMS-USCE-Medical-Guide.pdf';
-      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    const items=Array.isArray(materialsResult.data)?materialsResult.data:[];
+    const medical=items.find(x=>x.material_key==='medical-guide'&&x.storage_path);
+    if(medical){
+     A.button(list,'Download Medical Guide',async()=>{
+      // Re-check permission immediately before issuing a signed download URL.
+      const {data:latest,error:checkError}=await client.rpc('sms_a60_list_interview_materials');
+      if(checkError)throw Error('Could not verify Medical Guide access: '+checkError.message);
+      const current=(Array.isArray(latest)?latest:[]).find(x=>x.material_key==='medical-guide'&&x.storage_path);
+      if(!current){list.replaceChildren();A.el('span','Medical Guide access has been withdrawn.',list);return;}
+      const {data,error}=await client.storage.from(A.bucket).createSignedUrl(current.storage_path,60,{download:'SMS-USCE-Medical-Guide.pdf'});
+      if(error)throw Error(error.message);
+      window.open(data.signedUrl,'_blank','noopener');
      });
+     med.dataset.guideKey='medical-guide';
     }
     if(guideResult.data?.content_html){
-     A.button(list,'Download Interview Guide',()=>{
-      const safeHtml='<!doctype html><html><head><meta charset="utf-8"><title>SMS-USCE Interview Guide</title><style>body{font-family:Arial,sans-serif;color:#263342;line-height:1.6;max-width:850px;margin:35px auto;padding:24px}.sms-guide-cover{text-align:center;page-break-after:always}.sms-guide-brand{font-size:30px;font-weight:bold;color:#10243a}.sms-guide-tag{color:#b79555;letter-spacing:2px;font-size:11px}.sms-guide-cover h1{font-size:30px;color:#10243a;margin-top:70px}.sms-guide-cover h2,.sms-guide-question h2{color:#7b2638}.sms-guide-confidential{border:1px solid #b79555;padding:18px;margin:30px 0}.sms-guide-founders{margin-top:55px}.sms-guide-intro,.sms-guide-question{page-break-inside:avoid;margin:35px 0}.sms-guide-question h2{font-size:21px}.sms-guide-model-label,.sms-guide-correction-label{font-weight:bold;color:#7b2638;margin-top:14px}.sms-guide-answer{line-height:1.7}.sms-guide-lines div{height:27px;border-bottom:1px solid #cbd2da}@media print{body{margin:0;max-width:none}}</style></head><body>'+guideResult.data.content_html+'</body></html>';
+     const interviewButton=A.button(list,'Download Interview Guide',async()=>{
+      // Re-check permission immediately before presenting the current guide.
+      const {data:latest,error:checkError}=await client.rpc('sms_a60_get_interview_guide');
+      if(checkError)throw Error('Could not verify Interview Guide access: '+checkError.message);
+      if(!latest?.content_html){list.replaceChildren();A.el('span','Interview Guide access has been withdrawn.',list);return;}
+      const currentGuide=latest.content_html;
+      const safeHtml='<!doctype html><html><head><meta charset="utf-8"><title>SMS-USCE Interview Guide</title><style>body{font-family:Arial,sans-serif;color:#263342;line-height:1.6;max-width:850px;margin:35px auto;padding:24px}.sms-guide-cover{text-align:center;page-break-after:always}.sms-guide-brand{font-size:30px;font-weight:bold;color:#10243a}.sms-guide-tag{color:#b79555;letter-spacing:2px;font-size:11px}.sms-guide-cover h1{font-size:30px;color:#10243a;margin-top:70px}.sms-guide-cover h2,.sms-guide-question h2{color:#7b2638}.sms-guide-confidential{border:1px solid #b79555;padding:18px;margin:30px 0}.sms-guide-founders{margin-top:55px}.sms-guide-intro,.sms-guide-question{page-break-inside:avoid;margin:35px 0}.sms-guide-question h2{font-size:21px}.sms-guide-model-label,.sms-guide-correction-label{font-weight:bold;color:#7b2638;margin-top:14px}.sms-guide-answer{line-height:1.7}.sms-guide-lines div{height:27px;border-bottom:1px solid #cbd2da}@media print{body{margin:0;max-width:none}}</style></head><body>'+currentGuide+'</body></html>';
       const blob=new Blob([safeHtml],{type:'text/html;charset=utf-8'});
       const url=URL.createObjectURL(blob);
       const a=document.createElement('a');a.href=url;a.download='SMS-USCE-Interview-Guide.html';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
      });
+     interviewButton.dataset.guideKey='interview-guide';
     }
-    if(!medical?.content_base64&&!guideResult.data?.content_html)A.el('span','No guides have been released to your account yet.',list);
+    // Re-check permissions periodically so withdrawals disappear from an open portal.
+    const guideSyncTimer=setInterval(async()=>{
+     if(!materials.isConnected){clearInterval(guideSyncTimer);return;}
+     const [latestMaterials,latestGuide]=await Promise.all([
+      client.rpc('sms_a60_list_interview_materials'),
+      client.rpc('sms_a60_get_interview_guide')
+     ]);
+     if(latestMaterials.error||latestGuide.error)return;
+     const currentItems=Array.isArray(latestMaterials.data)?latestMaterials.data:[];
+     if(!currentItems.some(x=>x.material_key==='medical-guide'&&x.storage_path)){
+      list.querySelector('[data-guide-key="medical-guide"]')?.remove();
+     }
+     if(!latestGuide.data?.content_html){
+      list.querySelector('[data-guide-key="interview-guide"]')?.remove();
+     }
+     if(!list.querySelector('button')){
+      list.replaceChildren();
+      A.el('span','No interview preparation guides are currently available.',list);
+     }
+    },10000);
+    if(!medical&&!guideResult.data?.content_html)A.el('span','No guides have been released to your account yet.',list);
    }).catch(()=>{if(loading.isConnected)loading.textContent='Unable to check guide access. Please refresh.';});
   }
   const receipt=state.receipts.find(x=>x.category===k);

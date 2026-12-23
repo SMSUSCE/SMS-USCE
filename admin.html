@@ -2157,9 +2157,15 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
    const guideAccessStatus=A.el('p','Select a student to view their guide access.',releasePanel);
    const guideActions=A.el('div',null,releasePanel);
    guideActions.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+   let medicalStoredPath=null;
    const refreshGuideAccess=async()=>{
     guideActions.replaceChildren();
     if(!guideStudentPicker.value){guideAccessStatus.textContent='Select a student to view their guide access.';return;}
+    const {data:materials,error:materialsError}=await client.rpc('sms_a60_list_interview_materials');
+    if(materialsError)throw Error('Could not load guide status: '+materialsError.message);
+    const rows=Array.isArray(materials)?materials:[];
+    const medicalRow=rows.find(x=>x.material_key==='medical-guide');
+    medicalStoredPath=medicalRow?.storage_path||null;
     const [medicalResult,interviewResult]=await Promise.all([
      client.rpc('sms_a60_medical_guide_student_access',{p_student:guideStudentPicker.value}),
      client.rpc('sms_a60_interview_guide_student_access',{p_student:guideStudentPicker.value})
@@ -2170,6 +2176,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     const interviewGranted=interviewResult.data===true;
     guideAccessStatus.textContent=name(guideStudentPicker.value)+' — Medical Guide: '+(medicalGranted?'Released':'Not released')+' | Interview Guide: '+(interviewGranted?'Released':'Not released');
     A.button(guideActions,medicalGranted?'Withdraw Medical Guide':'Release Medical Guide',async()=>{
+     if(!medicalStoredPath)throw Error('The Medical Guide has not yet been placed in private Supabase storage. Ask your Supabase administrator to place the PDF in the private bucket at interview-materials/medical-guide/ and register its path. No public website copy will be used.');
      const {error}=await client.rpc('sms_a60_set_medical_guide_student_access',{p_student:guideStudentPicker.value,p_granted:!medicalGranted});
      if(error)throw Error(error.message);
      await refreshGuideAccess();
