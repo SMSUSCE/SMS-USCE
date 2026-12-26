@@ -2482,33 +2482,66 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    A.el('strong',r.payload.interview_officer,officer);
   }
   if(k==='interview'&&['verified','scheduled','completed'].includes(r.status)){
-   A.el('h4','Interview availability',c);
-   if(r.status!=='completed')A.el('p','Choose one time for each session and submit it to SMS-USCE. All times are shown in Ghana time.',c);
-   const sessions=A.el('div',null,c);
-   sessions.className='a60-interview-sessions';
-   for(let number=1;number<=4;number++){
-    const session=r.payload.sessions?.[number];
-    const chosen=session?.chosen||(number===1?r.payload.meeting_at:null);
-    if(!chosen&&r.status==='completed')continue;
-    const card=A.card(sessions,'Session '+number+' of 4');
-    if(chosen){
-     A.el('p','Selected time: '+A.sessionTime(chosen),card);
-     const url=session?.link||(number===1?r.payload.link:null);
-     if(/^https:\/\//.test(url||'')){
-      const link=A.el('a','Join online session',card);link.href=url;link.target='_blank';link.rel='noopener';
-     }else{
-      A.el('p','No meeting link provided.',card);
-     }
-     continue;
+   const materials=A.el('section',null,c);
+   materials.className='a60-interview-preparation-compact';
+   materials.style.cssText='margin:10px 0;padding:10px 12px;border:1px solid #d9e1e8;border-radius:10px;background:#fff';
+   A.el('strong','INTERVIEW PREPARATION GUIDES',materials);
+   const list=A.el('div',null,materials);
+   list.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
+   const loading=A.el('span','Checking your guide access…',list);
+   const renderGuides=async()=>{
+    const [medicalResult,interviewResult]=await Promise.all([
+     client.rpc('sms_a60_get_medical_guide'),
+     client.rpc('sms_a60_get_interview_guide')
+    ]);
+    if(medicalResult.error)throw Error(medicalResult.error.message);
+    if(interviewResult.error)throw Error(interviewResult.error.message);
+    list.replaceChildren();
+    const medical=medicalResult.data;
+    const interview=interviewResult.data;
+    if(medical?.pdf_base64){
+     const medButton=A.button(list,'Download Medical Guide (PDF)',async()=>{
+      const fresh=await client.rpc('sms_a60_get_medical_guide');
+      if(fresh.error)throw Error(fresh.error.message);
+      if(!fresh.data?.pdf_base64){await renderGuides();return;}
+      const binary=atob(fresh.data.pdf_base64);
+      const chunks=[];
+      for(let offset=0;offset<binary.length;offset+=16384){
+       const part=binary.slice(offset,offset+16384);
+       const bytes=new Uint8Array(part.length);
+       for(let i=0;i<part.length;i++)bytes[i]=part.charCodeAt(i);
+       chunks.push(bytes);
+      }
+      const blob=new Blob(chunks,{type:'application/pdf'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');a.href=url;a.download=fresh.data.filename||'SMS-USCE-Medical-Guide.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+     });
+     medButton.dataset.guideKey='medical-guide';
     }
-    const options=(session?.options||[]).filter(time=>new Date(time)>new Date());
-    if(!options.length){A.el('p','Waiting for available times.',card);continue;}
-    const pick=A.pick(card,'Choose a date and time',[['','Select an available time'],...options.map(t=>[t,A.sessionTime(t)])]);
-    A.button(card,'Submit selected time',async()=>{
-     if(!pick.value)throw Error('Choose an available time.');
-     await change('interview','book_session',{session:String(number),date:pick.value});
-    });
-   }
+    if(interview?.content_html){
+     const interviewButton=A.button(list,'Save Interview Guide as PDF',async()=>{
+      const fresh=await client.rpc('sms_a60_get_interview_guide');
+      if(fresh.error)throw Error(fresh.error.message);
+      if(!fresh.data?.content_html){await renderGuides();return;}
+      const printWindow=window.open('','_blank');
+      if(!printWindow)throw Error('Please allow pop-ups to save the Interview Guide as a PDF.');
+      const safeHtml='<!doctype html><html><head><meta charset="utf-8"><title>SMS-USCE Interview Guide</title><style>@page{size:A4;margin:18mm}html,body{background:#fff!important;color:#263342!important}body{font-family:Arial,Helvetica,sans-serif;line-height:1.65} .sms-guide-cover{page-break-after:always;break-after:page;text-align:center}.sms-guide-question,.sms-guide-intro{break-inside:avoid;page-break-inside:avoid}.sms-guide-lines div{height:27px;border-bottom:1px solid #cbd2da}.sms-guide-founders{position:relative;}</style></head><body>'+fresh.data.content_html+'</body></html>';
+      printWindow.document.open();printWindow.document.write(safeHtml);printWindow.document.close();
+      printWindow.onload=()=>{printWindow.focus();printWindow.print();};
+     });
+     interviewButton.dataset.guideKey='interview-guide';
+    }
+    if(!medical?.pdf_base64&&!interview?.content_html){
+     A.el('span','No interview guides have been released to your account.',list);
+    }
+   };
+   renderGuides().catch(error=>{list.replaceChildren();A.el('span','Unable to check guide access: '+error.message,list);});
+   // Poll server-side authorization; remove each control as soon as its grant is withdrawn.
+   const guideChannel=client.channel('sms-usce-guide-access-'+Date.now())
+    .on('postgres_changes',{event:'*',schema:'public',table:'sms_a60_medical_guide_student_access'},()=>{if(materials.isConnected)renderGuides().catch(()=>{});})
+    .on('postgres_changes',{event:'*',schema:'public',table:'sms_a60_interview_guide_student_access'},()=>{if(materials.isConnected)renderGuides().catch(()=>{});})
+    .subscribe();
+   const guideSyncTimer=setInterval(()=>{if(!materials.isConnected){clearInterval(guideSyncTimer);client.removeChannel(guideChannel);return;}renderGuides().catch(()=>{});},30000);
   }
   const receipt=state.receipts.find(x=>x.category===k);
   if(receipt)A.receipt(c,receipt);
