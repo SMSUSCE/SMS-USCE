@@ -2419,6 +2419,23 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   }
  }
  const services={interview:'US Visa Interview Preparation',malpractice:'Medical Malpractice Insurance',hipaa:'HIPAA Training and Compliance'};
+ function renderInterviewSessions(host,r){
+  const grid=A.el('div',null,host);grid.className='a60-interview-sessions';
+  const payload=r?.payload||{}, sessions=payload.sessions||{};
+  for(let n=1;n<=4;n++){
+   const card=A.card(grid,'Session '+n+' of 4'), current=sessions[n]||{};
+   const attendance=payload.attendance?.[n];
+   if(attendance==='ATTENDED'||attendance==='MISSED'){
+    const badge=A.el('strong',attendance,card);badge.style.cssText='display:inline-block;padding:6px 12px;border-radius:6px;background:'+(attendance==='ATTENDED'?'#dcfce7;color:#166534':'#fee2e2;color:#991b1b');continue;
+   }
+   const chosen=current.chosen||(n===1?payload.meeting_at:null);
+   if(chosen){A.el('p','Booked: '+A.sessionTime(chosen),card);const link=current.link||(n===1?payload.link:null);if(typeof link==='string'&&/^https:\/\/[^\s]+$/i.test(link)){const a=A.el('a','Join interview session',card);a.href=link;a.target='_blank';a.rel='noopener noreferrer';}else A.el('p','Awaiting meeting link',card);continue;}
+   const options=(current.options||[]).filter(t=>new Date(t)>new Date());
+   if(!options.length||!['verified','scheduled'].includes(r?.status)){A.el('p','Awaiting available times',card);continue;}
+   const select=A.el('select',null,card);A.el('option','Choose a date and time',select).value='';for(const t of options)A.el('option',A.sessionTime(t),select).value=t;
+   A.button(card,'Book session',async()=>{if(!select.value)throw Error('Choose an available time.');if(!await confirmInterviewBooking())return;await change('interview','book_session',{session:String(n),date:select.value});});
+  }
+ }
  function service(host,k){
   const c=A.card(host,services[k]),r=row(k);
   c.classList.add('a60-service-card');
@@ -2431,6 +2448,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    A.el('span','Service fee',feeRow);
    A.el('strong','US$'+fee,feeRow).className='sms-payment-amount';
   }
+  if(k==='interview')renderInterviewSessions(c,r);
   if(!r){
    const agree=A.form(c,k==='interview'?'I want to book four online interview preparation sessions':'I wish to proceed','checkbox');
    A.button(c,'Submit request',async()=>{if(!agree.checked)throw Error('Confirm your request first.');await change(k,'request');});

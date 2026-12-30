@@ -2063,6 +2063,13 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
      const chosen=current?.chosen||(number===1?r.payload.meeting_at:null);
      const card=A.card(d,'Session '+number+' of 4');
      card.classList.add('a60-session-editor');
+     const attendance=r.payload.attendance?.[number]||'';
+     if(attendance){const badge=A.el('strong',attendance,card);badge.style.color=attendance==='ATTENDED'?'#166534':'#b91c1c';}
+     const attendanceSelect=A.el('select',null,card);
+     for(const [value,label] of [['','Not recorded'],['ATTENDED','ATTENDED'],['MISSED','MISSED']])A.el('option',label,attendanceSelect).value=value;
+     attendanceSelect.value=attendance;
+     A.button(card,'Save attendance',async()=>{const {error}=await client.rpc('sms_admin_set_session_attendance',{target:r.student,session_number:number,attendance_status:attendanceSelect.value});if(error)throw Error(error.message);await sync(true);});
+
      if(chosen){
       A.el('p','Student selected '+A.sessionTime(chosen),card);
       const existingLink=current?.link||(number===1?r.payload.link:null)||'';
