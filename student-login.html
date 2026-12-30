@@ -2046,7 +2046,8 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
     const {data,error}=await client.rpc('sms_personal_document_deadline',{target:String(student||window.activeStudent?.id||'')});
     if(error)throw error;
     if(!holder.isConnected)return;
-    if(!data||data.submitted===true||!data.deadline_at){holder.remove();if(timer)clearInterval(timer);return;}
+    if(data?.submitted===true){if(timer)clearInterval(timer);holder.textContent='✓ DOCUMENTATION SUBMITTED';holder.style.cssText='padding:10px 14px;border-radius:10px;background:#eaf7ed;border:1px solid #a5d6ae;color:#176b36;font-weight:700;margin:0 0 14px';return;}
+    if(!data||!data.deadline_at){holder.remove();if(timer)clearInterval(timer);return;}
     const deadline=new Date(data.deadline_at);
     if(!Number.isFinite(deadline.getTime())){holder.remove();if(timer)clearInterval(timer);return;}
     const fmt=new Intl.DateTimeFormat('en-GH',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Accra'});
@@ -2076,7 +2077,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   const owner=student||window.activeStudent?.id;
   if(!owner||!client)return true;
   const {data,error}=await client.rpc('sms_personal_document_deadline',{target:String(owner)});
-  if(error)throw Error('Could not verify your documentation deadline: '+error.message);
+  if(error)return true; // Deadline lookup must never block document uploads.
   if(!data||data.submitted===true||!data.deadline_at)return true;
 
   const deadline=new Date(data.deadline_at);
@@ -2150,7 +2151,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   panels[key]=panel;
   link.onclick=async()=>{
    if(link.hidden)return;
-   if(key==='documentation'){
+   if(key==='documentation'&&!smsPreview){
     const documentationStudent=student;
     if(!await confirmDocumentationDeadline()||link.hidden||student!==documentationStudent||!allowed(key))return;
    }
@@ -2169,6 +2170,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    document.body.classList.add('sms-section-open');
    menu.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');
    render(key);
+   if(smsPreview&&key==='documentation')void refresh(true);
    window.scrollTo(0,0);
    if(key==='rotations'){if(!state.rotationOptions.some(option=>option.approved))showClinicalNotice();void refresh(false);}
    if(smsPreview||key==='visa'||(key==='rotations'&&!itemAllowed(state,'electives')))return;
@@ -2745,7 +2747,8 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   }else if(k==='documentation'){
    const documents=A.el('div',null,host);
    documents.className='a60-documentation-grid';
-   renderDocumentationDeadlineCounter(documents);
+   renderDocumentationDeadlineCounter(host);
+   host.insertBefore(host.lastElementChild,documents);
    const editor=A.el('section',null);
    editor.id='a60-document-form-editor';
    editor.className='a60-document-form-editor';
