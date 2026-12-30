@@ -2543,12 +2543,16 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
    A.el('strong','INTERVIEW PREPARATION GUIDES',materials);
    const list=A.el('div',null,materials);
    list.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
-   const loading=A.el('span','Checking your guide access…',list);
+   materials.hidden=true;materials.style.display='none';
+   const guideOwner=student;let guideVersion=0;
+   const grant=async key=>{const result=await client.rpc('sms_a60_'+key+'_guide_student_access',{p_student:guideOwner});return !result.error&&result.data===true;};
    const renderGuides=async()=>{
-    const [medicalResult,interviewResult]=await Promise.all([
-     client.rpc('sms_a60_get_medical_guide'),
-     client.rpc('sms_a60_get_interview_guide')
-    ]);
+    const version=++guideVersion;
+    const [mg,ig]=await Promise.all([grant('medical'),grant('interview')]);
+    if(version!==guideVersion||student!==guideOwner||!materials.isConnected)return;
+    materials.hidden=true;materials.style.display='none';list.replaceChildren();
+    const [medicalResult,interviewResult]=await Promise.all([mg?client.rpc('sms_a60_get_medical_guide'):Promise.resolve({data:null}),ig?client.rpc('sms_a60_get_interview_guide'):Promise.resolve({data:null})]);
+    if(version!==guideVersion||student!==guideOwner||!materials.isConnected)return;
     if(medicalResult.error)throw Error(medicalResult.error.message);
     if(interviewResult.error)throw Error(interviewResult.error.message);
     list.replaceChildren();
@@ -2556,6 +2560,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
     const interview=interviewResult.data;
     if(medical?.pdf_base64){
      const medButton=A.button(list,'Download Medical Guide (PDF)',async()=>{
+      if(student!==guideOwner||!await grant('medical')){await renderGuides();return;}
       const fresh=await client.rpc('sms_a60_get_medical_guide');
       if(fresh.error)throw Error(fresh.error.message);
       if(!fresh.data?.pdf_base64){await renderGuides();return;}
@@ -2575,31 +2580,32 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
     }
     if(interview?.content_html){
      const interviewButton=A.button(list,'Download Interview Guide (PDF)',async()=>{
+      if(student!==guideOwner||!await grant('interview')){await renderGuides();return;}
       const fresh=await client.rpc('sms_a60_get_interview_guide');
       if(fresh.error)throw Error(fresh.error.message);
       if(!fresh.data?.content_html){await renderGuides();return;}
       if(typeof window.html2pdf!=='function')throw Error('The PDF download service did not load. Please refresh and try again.');
       const printable=document.createElement('div');
       printable.innerHTML='<style>.sms-guide-cover{page-break-after:always;break-after:page;text-align:center}.sms-guide-question,.sms-guide-intro{break-inside:avoid;page-break-inside:avoid}.sms-guide-lines div{height:27px;border-bottom:1px solid #cbd2da}.sms-guide-founders{position:relative}</style>'+fresh.data.content_html;
-      printable.style.cssText='position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#263342;font-family:Arial,Helvetica,sans-serif;line-height:1.65;padding:0';
-      document.body.appendChild(printable);
+      printable.style.cssText='position:relative;display:block;width:174mm;max-width:none;background:#fff;color:#263342;font-family:Arial,Helvetica,sans-serif;line-height:1.65;padding:0';
+      const stage=document.createElement('div');stage.style.cssText='position:fixed;inset:0;z-index:2147483647;background:white;overflow:auto;display:flex;justify-content:center;align-items:flex-start';stage.appendChild(printable);document.body.appendChild(stage);
       try{
+       if(document.fonts?.ready)await document.fonts.ready;
+       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
        await window.html2pdf().set({margin:[18,18,18,18],filename:'SMS-USCE-Interview-Guide.pdf',image:{type:'jpeg',quality:0.98},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy']}}).from(printable).save();
-      }finally{printable.remove();}
+      }finally{stage.remove();}
      });
      interviewButton.dataset.guideKey='interview-guide';
     }
-    if(!medical?.pdf_base64&&!interview?.content_html){
-     A.el('span','No interview guides have been released to your account.',list);
-    }
+    if(medical?.pdf_base64||interview?.content_html){materials.hidden=false;materials.style.display='';}
    };
-   renderGuides().catch(error=>{list.replaceChildren();A.el('span','Unable to check guide access: '+error.message,list);});
+   renderGuides().catch(()=>{materials.hidden=true;materials.style.display='none';list.replaceChildren();});
    // Poll server-side authorization; remove each control as soon as its grant is withdrawn.
    const guideChannel=client.channel('sms-usce-guide-access-'+Date.now())
-    .on('postgres_changes',{event:'*',schema:'public',table:'sms_a60_medical_guide_student_access'},()=>{if(materials.isConnected)renderGuides().catch(()=>{});})
-    .on('postgres_changes',{event:'*',schema:'public',table:'sms_a60_interview_guide_student_access'},()=>{if(materials.isConnected)renderGuides().catch(()=>{});})
+    .on('postgres_changes',{event:'*',schema:'public',table:'sms_a60_medical_guide_student_access'},()=>{if(materials.isConnected)renderGuides().catch(()=>{materials.hidden=true;materials.style.display='none';list.replaceChildren();});})
+    .on('postgres_changes',{event:'*',schema:'public',table:'sms_a60_interview_guide_student_access'},()=>{if(materials.isConnected)renderGuides().catch(()=>{materials.hidden=true;materials.style.display='none';list.replaceChildren();});})
     .subscribe();
-   const guideSyncTimer=setInterval(()=>{if(!materials.isConnected){clearInterval(guideSyncTimer);client.removeChannel(guideChannel);return;}renderGuides().catch(()=>{});},30000);
+   const guideSyncTimer=setInterval(()=>{if(!materials.isConnected){clearInterval(guideSyncTimer);client.removeChannel(guideChannel);return;}renderGuides().catch(()=>{materials.hidden=true;materials.style.display='none';list.replaceChildren();});},30000);
   }
   const receipt=state.receipts.find(x=>x.category===k);
   if(receipt)A.receipt(c,receipt);
