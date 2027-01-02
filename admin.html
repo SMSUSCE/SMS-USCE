@@ -906,7 +906,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   : state?.eligible===true;
  A.labels = {form:'USCE Form', photo:'Passport Photograph', ghanacard:'Ghana Card', passport:'Passport Bio-data Page', letter:'Letter of Intention', electives:'Electives',
   interview:'Book Interview Sessions', vaccinations:'Vaccinations', malpractice:'Malpractice Fees', hipaa:'HIPAA Fees'};
- A.sections = {documentation:'Personal Documentation', electives:'Electives', interview:'Book Interview Sessions',
+ A.sections = {documentation:'Personal Documentation', letter:'Letter of Intention', electives:'Electives', interview:'Book Interview Sessions',
   vaccinations:'Vaccinations', compliance:'Clinical Compliance Center'};
  A.complianceDescriptions={
   malpractice:'Malpractice insurance provides liability coverage for claims arising from clinical care, which helps protect you during a U.S. placement.',
@@ -1222,7 +1222,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
  const navigation=A.el('nav',null,root);navigation.className='a60-section-grid';
  navigation.setAttribute('aria-label','Program management sections');
  const body=A.el('section',null,root);body.className='a60-workspace-body';body.hidden=true;
- const centers={access:'Access Management',documentation:'Student Documentation Centre',visa:'Visa Application Documents',
+ const centers={access:'Access Management',documentation:'Personal Documentation',letter:'Letter of Intention',visa:'Visa Application Documents',
   electives:'Clinical Slots Center',interview:'Interview Session Management',
   vaccinations:'Vaccination Management',compliance:'Clinical Compliance Center'};
  let rows=[],tab=null,syncTask=null,kindFilter='',studentFilter='',lastRead=0,legacyPending=null,refreshList=null,rowVersion='';
@@ -1334,7 +1334,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   mark.hidden=!(count+extra);
  }
  window.smsAgendaPaymentBadge=()=>{legacyPending=null;badge();};
- const submissionKinds={documentation:['form','photo','ghanacard','passport','letter'],interview:['interview'],
+ const submissionKinds={documentation:['form','photo','ghanacard','passport'],letter:['letter'],interview:['interview'],
   vaccinations:['vaccinations'],compliance:paidKinds.filter(kind=>kind!=='interview')};
  function pendingCount(kinds){
   return rows.filter(row=>kinds.includes(row.kind)&&
@@ -1782,7 +1782,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   A.el('p','The verified visa application fee lets you enable the USCE Form, Ghana Card, Passport Photograph, and Passport Bio-data Page. The other payment-gated sections require both visa fees to be verified.',panel);
   const tiles=A.el('div',null,panel);tiles.className='a60-access-grid';
   const status=A.el('p',null,panel);status.className='a60-access-feedback';status.setAttribute('role','status');
-  const tone={form:'documentation',photo:'documentation',ghanacard:'documentation',passport:'documentation',letter:'documentation',
+  const tone={form:'documentation',photo:'documentation',ghanacard:'documentation',passport:'documentation',letter:'letter',
    electives:'electives',rotations:'rotations',interview:'interview',vaccinations:'vaccinations',malpractice:'compliance',hipaa:'compliance'};
   const {electives:electivesLabel,...otherLabels}=A.labels;
   const labels={rotations:'Rotation Options & Fees',electives:electivesLabel+' Documents',...otherLabels};
@@ -1798,8 +1798,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
     if(busy||button.disabled)return;
     const isRotation=key==='rotations';
     const enabled=!(isRotation?rotation.enabled:data.permissions[key]);
-    const clearsHistory=!enabled&&!isRotation&&key!=='electives';
-    if(clearsHistory&&!confirm('Disable '+label+' for this student and permanently clear its portal history?'))return;
+    if(!enabled&&!isRotation&&!confirm('Disable '+label+' for this student? Existing submissions and files will be preserved and remain visible to administrators.'))return;
     busy=true;
     status.textContent=(enabled?'Enabling ':'Disabling ')+label+'…';
     paint();
@@ -1809,12 +1808,10 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
       if(error)throw error;
       rotation.enabled=enabled;
      }else{
-      data=clearsHistory?await A.rpc('disable_and_reset',{s:id,k:key}):
-       await A.rpc('set_permission',{s:id,k:key,enabled});
+      data=await A.rpc('set_permission',{s:id,k:key,enabled});
       if(Boolean(data.permissions[key])!==enabled)throw Error('The saved permission could not be confirmed. Reopen Access Management.');
-      if(clearsHistory)await sync(false);
      }
-     status.textContent=label+(enabled?' enabled.':clearsHistory?' disabled and history cleared.':' disabled.');
+     status.textContent=label+(enabled?' enabled.':' disabled. Existing submissions and files have been preserved.');
     }catch(error){status.textContent=error.message;}
     finally{busy=false;paint();}
    };
@@ -2141,7 +2138,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   refreshRoster=null;refreshList=null;body.replaceChildren();body.hidden=false;A.el('h3',centers[tab],body);
   if(tab==='access'){access(body);return;}
   if(tab==='visa'){visaDocuments(body);return;}
-  const kinds={documentation:['form','photo','ghanacard','passport','letter'],electives:['electives'],interview:['interview'],
+  const kinds={documentation:['form','photo','ghanacard','passport'],letter:['letter'],electives:['electives'],interview:['interview'],
    vaccinations:['vaccinations'],compliance:['malpractice','hipaa']}[tab];
   if(tab==='interview'){
    const materialCard=A.card(body,'Interview Preparation Documents');
@@ -2275,7 +2272,7 @@ function smsAdminReceiptPanel(id){let host=document.getElementById('sms-admin-re
   if(tab==='electives') type=A.pick(controls,'Category',[['','All categories'],...A.categories],kindFilter==='electives'?'':kindFilter);
   else if(kinds.length>1){
    const options=tab==='documentation'?
-    [['form','USCE Forms'],['photo','Passport Photographs'],['ghanacard','Ghana Cards'],['passport','Passport Bio-data Pages'],['letter','Letters of Intention']]:
+    [['form','USCE Forms'],['photo','Passport Photographs'],['ghanacard','Ghana Cards'],['passport','Passport Bio-data Pages']]:
     kinds.map(k=>[k,A.labels[k]]);
    if(!kindFilter)kindFilter=options[0][0];
    const group=A.el('div',null,controls);
