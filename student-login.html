@@ -980,24 +980,54 @@ function statusRow(k,t,v,attempt=1){
 function actionRow(type,attempt,v){
  if(v==='na')return;
  const balance=smsVisaBalance(type,attempt);
- if(balance ? balance.verified<100 : !doneStatus(feeKeys[type],v))
+ if(type==='elective_placement'){
+  rows.push({t:'Submit Payment Details',type,attempt,submitted:Boolean(balance&&Number(balance.remaining)<=0)});
+  return;
+ }
+ if(balance ? Number(balance.remaining)>0 : !doneStatus(feeKeys[type],v))
   rows.push({t:'Submit Payment Details',type,attempt});
 }
 const core=steps.filter(([k])=>!k.endsWith('_action'));const done=core.filter(([k])=>k==='visa_interview_status'?visaMilestoneComplete:doneStatus(k,displayedFeeStatus(k,value(k),1))).length;const percent=Math.round(done/core.length*100);$('overallpercent').textContent=percent+'%';$('overallcount').textContent=done+' of '+core.length+' milestones';$('progressfill').style.width=percent+'%';
 for(const [k,t] of steps){if(actionTypes[k]){const type=actionTypes[k];actionRow(type,1,value(feeKeys[type]));continue}statusRow(k,t,value(k));if(k==='visa_interview_status')attempts.forEach((a,i)=>{for(const [key,label] of smsCycleFields){statusRow(key,'Attempt '+(i+2)+' — '+label,a[key],i+2);if(key==='visa_application_fee_status')actionRow('visa_application',i+2,a[key]);if(key==='visa_appointment_fee_status')actionRow('visa_appointment',i+2,a[key])}})}
-$('milestones').innerHTML=rows.map((r,i)=>'<article class="milestone '+(r.type?(r.attempt>1?'is-payment-action is-reapplication-payment':'is-payment-action'):r.v==='failed'?'is-denied':r.finished?'is-complete':'is-incomplete')+'"><span class="number">STEP '+String(i+1).padStart(2,'0')+'</span><strong>'+esc(r.t.toUpperCase())+'</strong>'+(r.type?'<button type="button" data-sms-payment="'+r.type+'" data-attempt="'+r.attempt+'">Submit Payment Details →</button>':'<span class="badge '+(r.finished?'badge-verified':'')+'">'+esc(smsLabel(r.k,r.v))+'</span>')+'</article>').join('');$('milestones').querySelectorAll('[data-sms-payment]').forEach(b=>b.onclick=()=>openPayment(b.dataset.smsPayment,Number(b.dataset.attempt)));smsLockSubmitted();}$('login').onsubmit=async e=>{e.preventDefault();if(!client)return msg('Login is not configured yet. Please contact SMS-USCE.',true);const b=e.target.querySelector('button');b.disabled=true;const loginEmail=$('email').value.trim(),loginPassword=$('password').value;const r=await client.auth.signInWithPassword({email:loginEmail,password:loginPassword});b.disabled=false;if(r.error)return msg('Unable to sign in. Check your credentials or contact SMS-USCE.',true);void window.smsSaveSuccessfulLogin(loginEmail,loginPassword);await load()};$('forgot').onclick=async()=>{if(!client)return msg('Password recovery is not configured.',true);const email=$('email').value.trim();if(!email)return msg('Enter your registered email first.',true);const r=await client.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});msg(r.error?'Password recovery could not be requested.':'If an activated account exists, a recovery email will be sent.',!!r.error)};$('setupform').onsubmit=async e=>{e.preventDefault();if(smsPreview)return;if(!client)return;const r=await client.auth.updateUser({password:$('newpassword').value});if(r.error)return msg(r.error.message,true);history.replaceState(null,'',location.pathname);await load()};$('logout').onclick=async()=>{if(smsPreview){location.href='admin.html';return}window.activeStudent=null;window.smsPortalUserId=null;smsPortalReads.clear();$('password').value='';view('auth');await client?.auth.signOut({scope:"local"})};if(client){client.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'||event==='INVITED')view('setup')});(async()=>{const type=new URLSearchParams(location.hash.slice(1)).get('type');if(type==='recovery'||type==='invite'){view('setup');return}await load()})()}else msg('This preview needs the public Supabase publishable key before live sign-in can work.',true);
+$('milestones').innerHTML=rows.map((r,i)=>'<article class="milestone '+(r.type?(r.submitted?'is-complete':r.attempt>1?'is-payment-action is-reapplication-payment':'is-payment-action'):r.v==='failed'?'is-denied':r.finished?'is-complete':'is-incomplete')+'"><span class="number">STEP '+String(i+1).padStart(2,'0')+'</span><strong>'+esc(r.t.toUpperCase())+'</strong>'+(r.type?(r.submitted?'<span class="badge badge-verified">SUBMITTED</span>':'<button type="button" data-sms-payment="'+r.type+'" data-attempt="'+r.attempt+'">Submit Payment Details →</button>'):'<span class="badge '+(r.finished?'badge-verified':'')+'">'+esc(smsLabel(r.k,r.v))+'</span>')+'</article>').join('');$('milestones').querySelectorAll('[data-sms-payment]').forEach(b=>b.onclick=()=>openPayment(b.dataset.smsPayment,Number(b.dataset.attempt)));smsLockSubmitted();}$('login').onsubmit=async e=>{e.preventDefault();if(!client)return msg('Login is not configured yet. Please contact SMS-USCE.',true);const b=e.target.querySelector('button');b.disabled=true;const loginEmail=$('email').value.trim(),loginPassword=$('password').value;const r=await client.auth.signInWithPassword({email:loginEmail,password:loginPassword});b.disabled=false;if(r.error)return msg('Unable to sign in. Check your credentials or contact SMS-USCE.',true);void window.smsSaveSuccessfulLogin(loginEmail,loginPassword);await load()};$('forgot').onclick=async()=>{if(!client)return msg('Password recovery is not configured.',true);const email=$('email').value.trim();if(!email)return msg('Enter your registered email first.',true);const r=await client.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});msg(r.error?'Password recovery could not be requested.':'If an activated account exists, a recovery email will be sent.',!!r.error)};$('setupform').onsubmit=async e=>{e.preventDefault();if(smsPreview)return;if(!client)return;const r=await client.auth.updateUser({password:$('newpassword').value});if(r.error)return msg(r.error.message,true);history.replaceState(null,'',location.pathname);await load()};$('logout').onclick=async()=>{if(smsPreview){location.href='admin.html';return}window.activeStudent=null;window.smsPortalUserId=null;smsPortalReads.clear();$('password').value='';view('auth');await client?.auth.signOut({scope:"local"})};if(client){client.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'||event==='INVITED')view('setup')});(async()=>{const type=new URLSearchParams(location.hash.slice(1)).get('type');if(type==='recovery'||type==='invite'){view('setup');return}await load()})()}else msg('This preview needs the public Supabase publishable key before live sign-in can work.',true);
 let smsQuote=null,smsPayGeneration=0,smsPaymentSending=false;
 let smsElectiveSubmissionId=null;
 const smsFees={visa_application:185,visa_appointment:350};
 let smsSuggestedAmount='';
+function smsElectiveBalanceFallback(attempt=1){
+ if(!Array.isArray(window.smsStudentPayments))return null;
+ const rows=window.smsStudentPayments.filter(row=>row.payment_type==='elective_placement'&&Number(row.visa_attempt||1)===Number(attempt||1));
+ const pctOf=row=>{
+  const note=String(row.notes||'');
+  if(String(window.activeStudent?.registration_number||'').trim().toUpperCase()==='SMS-42QPS'&&note.includes('INDIVIDUAL CLINICAL PAYMENT ADJUSTMENT'))return 100;
+  const match=note.match(/^Quote: USD [0-9.]+ × (25|50|75|100)%/);
+  const n=Number(match?.[1]||row.visa_installment_percent||0);
+  return [25,50,75,100].includes(n)?n:0;
+ };
+ const verifiedRows=rows.filter(row=>String(row.review_status||'submitted').toLowerCase()==='verified');
+ const pendingRows=rows.filter(row=>['submitted','under_review','pending','awaiting_review','awaiting_verification'].includes(String(row.review_status||'submitted').toLowerCase()));
+ const verifiedFromRows=verifiedRows.reduce((sum,row)=>sum+pctOf(row),0);
+ const pendingFromRows=pendingRows.reduce((sum,row)=>sum+pctOf(row),0);
+ const manualRaw=window.activeProgress?.elective_payment_percentage??window.activeProgress?.milestone_extensions?.overrides?.elective_payment_percentage??0;
+ const manualText=String(manualRaw).replace('%','');
+ const manual=Number.isFinite(Number(manualText))?Math.max(0,Math.min(100,Number(manualText))):0;
+ const verified=Math.min(100,rows.length?verifiedFromRows:manual);
+ const submitted=Math.min(100,verified+pendingFromRows);
+ return {verified,submitted,remaining:Math.max(0,100-submitted),prior_credit:0};
+}
 function smsVisaBalance(type,attempt){
- return window.smsVisaInstallments?.[type+':'+Number(attempt||1)];
+ const key=type+':'+Number(attempt||1);
+ const server=window.smsVisaInstallments?.[key];
+ if(server&&Number.isFinite(Number(server.remaining)))return server;
+ if(type==='elective_placement')return smsElectiveBalanceFallback(attempt);
+ return server;
 }
 function openPayment(type,attempt=1){
  if(!window.activeStudent||smsPaymentSending)return;
  const elective=type==='elective_placement';
  const balance=smsVisaBalance(type,attempt);
- if(!balance||Number(balance.remaining)<=0){if(elective){$('paymentfeedback').textContent='Your elective payment is already 100% complete. No further submission is required.';}return;}
+ if(!balance){if(elective){$('paymentfeedback').textContent='Payment status is still loading. Please refresh your payment updates and try again.';}return;}
+ if(Number(balance.remaining)<=0){if(elective){$('paymentfeedback').textContent='Your elective payment has reached 100%. No further submission is required.';}return;}
  if(!elective&&(!balance||!balance.remaining))return;
  window.smsPaymentAttempt=attempt;
  $('paymentform').reset();
@@ -1044,8 +1074,8 @@ function smsLockSubmitted(){
  $('milestones').querySelectorAll('[data-sms-payment]').forEach(b=>{
   const balance=smsVisaBalance(b.dataset.smsPayment,b.dataset.attempt);
   b.disabled=!balance||Number(balance.remaining)<=0;
-  b.textContent=!balance?'Payment options unavailable':Number(balance.remaining)<=0?
-   (b.dataset.smsPayment==='elective_placement'?'Elective Payment Complete · 100%':'Payment Details Submitted'):Number(balance.remaining)<100?'Submit remaining payment →':'Submit Payment Details →';
+  b.textContent=!balance?'Checking payment status…':Number(balance.remaining)<=0?
+   (b.dataset.smsPayment==='elective_placement'?'SUBMITTED':'Payment Details Submitted'):Number(balance.remaining)<100?'Submit remaining payment →':'Submit Payment Details →';
  });
 }
 function closePayment(){if(smsPaymentSending)return;smsPayGeneration++;$('paymentmodal').classList.add('hidden');smsQuote=null;}
@@ -1165,7 +1195,8 @@ $('paymentform').onsubmit=async event=>{
  const owner=window.activeStudent;
  if(smsPreview||!owner||!smsQuote||smsPaymentSending)return;
  const currentElectiveBalance=smsVisaBalance('elective_placement',window.smsPaymentAttempt||1);
- if(smsQuote.type==='elective_placement'&&(!currentElectiveBalance||Number(currentElectiveBalance.remaining)<=0)){ $('paymentfeedback').textContent='Your elective payment is already 100% complete. No further submission is allowed.';return;}
+ if(smsQuote.type==='elective_placement'&&!currentElectiveBalance){ $('paymentfeedback').textContent='Payment status is still loading. Refresh payment updates and try again.';return;}
+ if(smsQuote.type==='elective_placement'&&Number(currentElectiveBalance.remaining)<=0){ $('paymentfeedback').textContent='Your elective payment has reached 100%. No further submission is allowed.';return;}
  const payer=$('payername').value.trim(),reference=$('paymentreference').value.trim();
  const feedback=$('paymentfeedback'),button=$('submitpayment');
  if(smsQuote.type!=='elective_placement'&&!reference){
@@ -2361,6 +2392,7 @@ async function receiptList(student,host,owner){const {data,error}=await client.r
   if(r&&!['requested','draft','resubmission'].includes(r.status))return;
   if(k==='passport')A.el('p','Upload the passport page with your photograph and personal details.',c);
   if(k==='photo')A.el('p','Please upload a photo that meets U.S. passport photo size requirements and has a plain white background.',c).className='a60-photo-guidance';
+  if(k==='letter')A.el('p','Contact your medical school to request your Letter of Intention. Once issued, upload the signed letter here.',c).className='sms-muted';
   const accept=k==='photo'?'image/png,image/jpeg':k==='letter'?'application/pdf':'application/pdf,image/png,image/jpeg';
   const formats=accept.split(',').map(x=>x==='application/pdf'?'PDF':x==='image/jpeg'?'JPG/JPEG':'PNG').join(', ');
   A.el('p','Accepted formats: '+formats+'. Maximum file size: 10 MB. Use a clear, complete scan; make sure all text and photo details are readable.',c).className='sms-muted';
